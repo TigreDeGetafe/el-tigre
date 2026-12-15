@@ -312,6 +312,7 @@ function renderTigre() {
     <div class="weightin"><input id="inPeso" inputmode="decimal" placeholder="${b.w ? fmt(b.w) : "82,9"}" value="${num(d.peso) != null ? String(d.peso).replace(".", ",") : ""}" aria-label="Peso de hoy en kg"><span class="unit">kg</span></div>
     <div class="sub" style="margin-top:8px">${b.avg ? `Media 7 días: <b style="color:var(--ink)">${fmt(b.avg)} kg</b> · inicio ${fmt(st0.peso)} kg` : "Pésate al levantarte, después de ir al baño."}</div>
   </div>
+  ${grafPeso()}
   <div class="card">
     <h2>💧 Agua <small>${fmt(agua / 1000)} de ${fmt(O.agua / 1000, 0)} L</small></h2>
     <div class="water">${Array.from({ length: vasos }, (_, i) => `<i class="${i < agua / 250 ? "on" : ""}"></i>`).join("")}</div>
@@ -326,6 +327,7 @@ function renderTigre() {
   <div class="card"><h2>🏆 Logros <small>${Object.keys(S.logros).length} / ${LOGROS.length}</small></h2>
     <div class="badges">${LOGROS.map(l => `<div class="badge ${S.logros[l.id] ? "on" : ""}" title="${l.d}"><b>${l.e}</b>${l.n}</div>`).join("")}</div></div>`;
 
+  $("#pTigre").querySelectorAll("[data-graf]").forEach(x => x.onclick = () => { GRAF = x.dataset.graf; renderTigre(); });
   const inP = $("#inPeso");
   inP.onchange = () => {
     const v = parseNum(inP.value);
@@ -340,6 +342,76 @@ function renderTigre() {
     ["pecho", "Pecho", "cm"], ["brazo", "Brazo relajado", "cm"], ["muslo", "Muslo", "cm"], ["gemelo", "Gemelo", "cm"]], "Cinta horizontal, sin apretar. Cintura y peso, mejor en ayunas.");
   $("#btnTests").onclick = () => formSheet("Test de marcas", "tests", [
     ["dominadas", "Dominadas limpias", "rep"], ["flexiones", "Flexiones seguidas", "rep"], ["plancha", "Plancha", "s"], ["salto", "Salto horizontal", "cm"], ["cooper", "Cooper (12 min)", "m"]], "Una vez al mes, mismo día y hora.");
+}
+// ---------- Gráfica de bajada de peso ----------
+let GRAF = "3m"; // "3m" = 3 meses · "meta" = hasta llegar a 65 kg
+function pesoInicio() {
+  const ks = sortedDays().filter(k => num(peek(k).peso) != null);
+  const k = ks.find(x => x >= PLAN.inicio.fecha) || ks[0];
+  return k ? { k, w: num(peek(k).peso) } : null;
+}
+// Simula día a día: gasto (Mifflin × 1,2 + boxeo + pesas) menos lo que se come
+function proyecta(w0, k0, dias, malo) {
+  const P = PLAN.proyeccion, pf = PLAN.perfil, O = PLAN.objetivos, out = [w0];
+  let w = w0, k = k0;
+  for (let i = 0; i < dias; i++) {
+    const dow = dateOf(k).getDay(), entreno = dow >= 1 && dow <= 5;
+    const gym = dow >= 1 && dow <= 3 || (dow === 5 && weekNum(k) >= 4);
+    const gasto = (10 * w + 6.25 * pf.altura - 5 * pf.edad + 5) * 1.2 + (entreno ? P.boxeoKcal : 0) + (gym ? P.gymKcal : 0);
+    let come = entreno ? O.kcalEntreno : O.kcalDescanso;
+    if (malo && !entreno) come += P.findeMalExtra;
+    else if (!malo && dow === 6) come += P.comidaLibreExtra;
+    w -= (gasto - come) / P.kcalPorKg;
+    out.push(w); k = addDays(k, 1);
+  }
+  return out;
+}
+function grafPeso() {
+  const ini = pesoInicio(), O = PLAN.objetivos;
+  if (!ini) return `<div class="card"><h2>📉 Bajada de peso</h2><div class="sub">Pésate en ayunas y aquí aparecerá tu gráfica: la línea del plan, la de hacerlo mal y la tuya.</div></div>`;
+  const ideal0 = proyecta(ini.w, ini.k, 400, false);
+  const llega = ideal0.findIndex(w => w <= O.peso);
+  const dias = GRAF === "meta" && llega > 0 ? Math.ceil((llega + 7) / 7) * 7 : 91;
+  const ideal = ideal0.slice(0, dias + 1), mal = proyecta(ini.w, ini.k, dias, true);
+  const real = [];
+  for (let i = 0; i <= dias; i++) { const w = num(peek(addDays(ini.k, i)).peso); if (w != null) real.push([i, w]); }
+  const hoyI = Math.round((dateOf(TODAY()) - dateOf(ini.k)) / 864e5);
+  const vals = [...ideal, ...mal, ...real.map(r => r[1]), GRAF === "meta" ? O.peso : Infinity].filter(isFinite);
+  const yMin = Math.floor(Math.min(...vals) - 0.5), yMax = Math.ceil(Math.max(...vals) + 0.5);
+  const W = 340, H = 210, L = 30, R = 8, T = 10, B = 24;
+  const X = i => L + (i / dias) * (W - L - R), Y = w => T + (yMax - w) / (yMax - yMin) * (H - T - B);
+  const line = arr => arr.map((w, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(w).toFixed(1)}`).join("");
+  const paso = Math.max(1, Math.ceil((yMax - yMin) / 5));
+  let ejes = "";
+  for (let v = yMax; v >= yMin; v -= paso) ejes += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 5}" y="${Y(v) + 3.5}" text-anchor="end" font-size="10" fill="var(--muted)">${v}</text>`;
+  const nT = 4;
+  for (let j = 0; j <= nT; j++) { const i = Math.round(j * dias / nT), d = dateOf(addDays(ini.k, i)); ejes += `<text x="${X(i)}" y="${H - 7}" text-anchor="${j === 0 ? "start" : j === nT ? "end" : "middle"}" font-size="10" fill="var(--muted)">${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)}</text>`; }
+  const meta = O.peso >= yMin && O.peso <= yMax ? `<line x1="${L}" x2="${W - R}" y1="${Y(O.peso)}" y2="${Y(O.peso)}" stroke="var(--acc2)" stroke-width="1" stroke-dasharray="2 3"/><text x="${W - R}" y="${Y(O.peso) - 4}" text-anchor="end" font-size="10" fill="var(--acc2)">${O.peso} kg</text>` : "";
+  const hoy = hoyI >= 0 && hoyI <= dias ? `<line x1="${X(hoyI)}" x2="${X(hoyI)}" y1="${T}" y2="${H - B}" stroke="var(--gray)" stroke-width="1" stroke-dasharray="1 3"/>` : "";
+  const realP = real.length > 1 ? `<path d="${real.map(([i, w], n) => `${n ? "L" : "M"}${X(i).toFixed(1)},${Y(w).toFixed(1)}`).join("")}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>` : "";
+  const dots = real.map(([i, w]) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(w).toFixed(1)}" r="3" fill="var(--acc)"/>`).join("");
+  // Lectura de hoy
+  const ultimo = real.length ? real[real.length - 1] : null;
+  let txt = "Tu primer peso es el punto de partida de las tres líneas.";
+  if (ultimo && ultimo[0] > 0) {
+    const dif = ultimo[1] - ideal[ultimo[0]];
+    txt = Math.abs(dif) < 0.3 ? `Vas <b style="color:var(--ok)">clavado al plan</b> (${fmt(ultimo[1])} kg).`
+      : dif < 0 ? `Vas <b style="color:var(--ok)">${fmt(-dif)} kg por delante</b> del plan.`
+      : `Vas <b style="color:var(--bad)">${fmt(dif)} kg por detrás</b> del plan (deberías estar en ${fmt(ideal[ultimo[0]])} kg).`;
+  }
+  const fechaMeta = llega > 0 ? nice(addDays(ini.k, llega)) : null;
+  return `<div class="card">
+    <h2>📉 Bajada de peso <small>desde ${fmt(ini.w)} kg</small></h2>
+    <div class="seg" style="margin:2px 0 8px"><button class="yes ${GRAF === "3m" ? "on" : ""}" data-graf="3m">3 meses</button><button class="yes ${GRAF === "meta" ? "on" : ""}" data-graf="meta">Hasta ${O.peso} kg</button></div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Gráfica de peso: plan, hacerlo mal y tus registros">
+      ${ejes}${meta}${hoy}
+      <path d="${line(mal)}" fill="none" stroke="var(--bad)" stroke-width="2" stroke-dasharray="5 4"/>
+      <path d="${line(ideal)}" fill="none" stroke="var(--ok)" stroke-width="2" stroke-dasharray="5 4"/>
+      ${realP}${dots}
+    </svg>
+    <div class="legend"><span><i style="background:var(--ok)"></i>Plan</span><span><i style="background:var(--bad)"></i>Fines de semana mal</span><span><i style="background:var(--acc)"></i>Tu peso</span></div>
+    <div class="sub" style="margin-top:8px">${txt}${fechaMeta ? ` Siguiendo el plan llegas a ${O.peso} kg hacia el <b style="color:var(--ink)">${nice(addDays(ini.k, llega))}</b>; comiendo mal los fines de semana, en 3 meses solo bajarías ${fmt(ini.w - mal[Math.min(91, mal.length - 1)])} kg.` : ""}</div>
+  </div>`;
 }
 function formSheet(title, key, fields, hint) {
   const t = TODAY(), cur = peek(t)[key] || {};
