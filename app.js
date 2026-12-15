@@ -480,26 +480,47 @@ function scheduleSync() {
   if (!S.settings.url) { setSync("", "Local"); return; }
   setSync("pend", "Pendiente"); clearTimeout(syncT); syncT = setTimeout(sync, 2500);
 }
+async function call(url, opts = {}, ms = 25000) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal, redirect: "follow" });
+    const txt = await r.text();
+    try { return JSON.parse(txt); }
+    catch (e) { throw new Error(/<html|<!DOCTYPE/i.test(txt) ? "Google devuelve una página, no datos: revisa que el acceso sea «Cualquier usuario» y que la URL acabe en /exec" : "Respuesta rara: " + txt.slice(0, 80)); }
+  } catch (e) {
+    if (e.name === "AbortError") throw new Error("Google no responde (más de 25 s)");
+    if (e instanceof TypeError) throw new Error("No se pudo conectar con la URL: revisa que esté bien copiada y acabe en /exec");
+    throw e;
+  } finally { clearTimeout(t); }
+}
 async function sync() {
-  if (!S.settings.url || syncing || !S.dirty.length) { if (S.settings.url && !S.dirty.length) setSync("ok", "Sincronizado"); return; }
+  if (!S.settings.url || syncing || !S.dirty.length) { if (S.settings.url && !S.dirty.length && !syncing) setSync("ok", "Sincronizado"); return; }
   if (!navigator.onLine) { setSync("pend", "Sin conexión"); return; }
   syncing = true; const batch = [...S.dirty];
+  setSync("pend", "Subiendo…");
   try {
-    const r = await fetch(S.settings.url, { method: "POST", body: JSON.stringify({ token: S.settings.token, action: "save", rows: batch.map(flat) }) });
-    const j = await r.json();
-    if (!j.ok) throw new Error(j.error || "error");
-    S.dirty = S.dirty.filter(k => !batch.includes(k)); S.settings.lastSync = Date.now();
+    const j = await call(S.settings.url, { method: "POST", body: JSON.stringify({ token: S.settings.token, action: "save", rows: batch.map(flat) }) });
+    if (!j.ok) throw new Error(j.error === "clave" ? "La palabra secreta no coincide con la de Code.gs" : j.error || "error");
+    S.dirty = S.dirty.filter(k => !batch.includes(k)); S.settings.lastSync = Date.now(); S.settings.lastError = "";
     localStorage.setItem(KEY, JSON.stringify(S)); setSync("ok", "Sincronizado");
-  } catch (e) { setSync("err", "Error al sincronizar"); }
-  syncing = false;
-  if (S.dirty.length) scheduleSync();
+  } catch (e) {
+    S.settings.lastError = e.message; localStorage.setItem(KEY, JSON.stringify(S));
+    setSync("err", "Error · toca ⚙️");
+  } finally { syncing = false; }
+}
+async function testConn(url, token) {
+  try {
+    const j = await call(url + (url.includes("?") ? "&" : "?") + "action=all&token=" + encodeURIComponent(token));
+    if (!j.ok) return j.error === "clave" ? "❌ La palabra secreta no coincide con la de Code.gs" : "❌ " + j.error;
+    return `✅ Conexión correcta · ${j.rows.length} días en la Hoja`;
+  } catch (e) { return "❌ " + e.message; }
 }
 async function restore() {
   if (!S.settings.url) return toast("Primero pon la dirección del script");
   setSync("pend", "Descargando…");
   try {
     const u = S.settings.url + (S.settings.url.includes("?") ? "&" : "?") + "action=all&token=" + encodeURIComponent(S.settings.token);
-    const j = await (await fetch(u)).json();
+    const j = await call(u);
     if (!j.ok) throw new Error(j.error);
     let n = 0;
     for (const row of j.rows) {
@@ -517,9 +538,15 @@ function settings() {
     <div class="field"><input class="wide" id="sUrl" placeholder="Dirección del script (https://script.google.com/…/exec)" value="${esc(s.url || "")}"></div>
     <div class="field"><input class="wide" id="sTok" placeholder="Clave secreta" value="${esc(s.token || "")}"></div>
     <div class="sub" style="margin:8px 0">${s.lastSync ? "Última sincronización: " + new Date(s.lastSync).toLocaleString("es-ES") : "Aún no se ha sincronizado."} · ${S.dirty.length} días pendientes</div>
-    <div class="row"><button class="btn grow" id="sSave">Guardar y sincronizar</button></div>
+    ${s.lastError ? `<div class="warn">Último error: ${esc(s.lastError)}</div>` : ""}
+    <div id="sTest" class="sub" style="margin:8px 0"></div>
+    <div class="row"><button class="btn ghost grow" id="sProbar">Probar conexión</button><button class="btn grow" id="sSave">Guardar y sincronizar</button></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sAll">Subir todo</button><button class="btn ghost grow" id="sRest">Traer de Google</button></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sExp">Exportar copia</button><button class="btn ghost grow" id="sClose">Cerrar</button></div>`, r => {
+    r.querySelector("#sProbar").onclick = async () => {
+      const out = r.querySelector("#sTest"); out.textContent = "Probando…";
+      out.textContent = await testConn(r.querySelector("#sUrl").value.trim(), r.querySelector("#sTok").value.trim());
+    };
     r.querySelector("#sSave").onclick = () => { s.url = r.querySelector("#sUrl").value.trim(); s.token = r.querySelector("#sTok").value.trim(); save(); closeSheet(); sync(); };
     r.querySelector("#sAll").onclick = () => { S.dirty = sortedDays(); save(); closeSheet(); sync(); toast("Subiendo todos los días"); };
     r.querySelector("#sRest").onclick = () => { closeSheet(); restore(); };
