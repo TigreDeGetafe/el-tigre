@@ -220,7 +220,7 @@ function weekStrip(id) {
     const dots = [];
     dots.push(n.ok ? "ok" : (past && n.any) || n.over ? "bad" : "");
     if (p.boxeo) dots.push(dd.boxeo === true ? "ok" : dd.boxeo === false ? "bad" : "");
-    if (p.gym) dots.push((dd.gym || {}).done ? "ok" : "");
+    if (p.gym) dots.push((dd.gym || {}).done === true ? "ok" : (dd.gym || {}).done === false ? "bad" : "");
     return `<button class="wd ${k === SEL ? "sel" : ""} ${k === TODAY() ? "today" : ""}" data-day="${k}"><small>${DIAS_C[d.getDay()]}</small><strong>${d.getDate()}</strong><span class="dots">${dots.map(c => `<i class="${c}"></i>`).join("")}</span></button>`;
   }).join("");
   return `<div class="week" data-week="${id}"><button class="nav" data-shift="-7" aria-label="Semana anterior">‹</button><div class="days">${days}</div><button class="nav" data-shift="7" aria-label="Semana siguiente">›</button></div>`;
@@ -456,11 +456,12 @@ function renderEntreno() {
   if (ses) {
     const done = ses.ej.filter(e => (g.ex || {})[e.id] && (g.ex[e.id].sets || []).filter(Boolean).length >= setsFor(e, firstWeeks)).length;
     html += `<div class="card" style="padding-bottom:10px"><h2>${ses.e} Pesas · ${ses.n} <small>${done} / ${ses.ej.length}</small></h2>
+      <div class="seg" style="margin:4px 0 10px"><button class="yes ${g.done === true ? "on" : ""}" data-gym="1">✓ He ido</button><button class="no ${g.done === false ? "on" : ""}" data-gym="0">✗ No he ido</button></div>
       ${firstWeeks ? `<div class="sub">Semanas 1-2: solo 2 series por ejercicio.</div>` : ""}
       <ul class="rules">${GYM.reglas.slice(1).map(r => `<li>${r}</li>`).join("")}</ul></div>
       <div class="carousel" id="car">${ses.ej.map((e, i) => exCard(e, i, ses.ej.length, g, firstWeeks)).join("")}</div>
       <div class="dotsnav" id="carDots">${ses.ej.map((e, i) => { const ok = ((g.ex || {})[e.id] || {}).sets?.filter(Boolean).length >= setsFor(e, firstWeeks); return `<i class="${ok ? "ok" : i === 0 ? "on" : ""}"></i>`; }).join("")}</div>
-      <div class="card"><button class="btn wide ${g.done ? "ok" : ""}" id="gymDone">${g.done ? "✓ Sesión completada" : "Marcar sesión como hecha"}</button></div>`;
+      `;
   } else if (plan.gymBloqueado) {
     html += `<div class="card"><h2>🔒 Torso</h2><div class="sub">Se activa en la semana ${plan.gymBloqueado}, cuando ya aguantes bien 3 días de pesas.</div></div>`;
   }
@@ -482,7 +483,11 @@ function renderEntreno() {
     const G = day(k).gym = day(k).gym || {}; G.ex = G.ex || {}; const E = G.ex[inp.dataset.kg] = G.ex[inp.dataset.kg] || { sets: [] };
     const v = parseNum(inp.value); if (v == null) delete E.kg; else E.kg = v; save(k);
   });
-  $("#gymDone").onclick = () => { const G = day(k).gym = day(k).gym || {}; G.done = !G.done; save(k); checkLogros(); renderAll(); };
+  root.querySelectorAll("[data-gym]").forEach(b => b.onclick = () => {
+    const v = b.dataset.gym === "1", G = day(k).gym = day(k).gym || {};
+    if (G.done === v) delete G.done; else G.done = v;
+    save(k); checkLogros(); if (G.done === true) toast("🏋️ +30 XP"); renderAll();
+  });
   const car = $("#car"), dots = [...$("#carDots").children];
   car.addEventListener("scroll", () => {
     const i = Math.round(car.scrollLeft / (car.firstElementChild.offsetWidth + 12));
@@ -516,7 +521,7 @@ function flat(k) {
     fecha: k, peso: d.peso ?? "", agua_ml: d.agua ?? "", kcal: Math.round(n.eaten.k), proteina_g: Math.round(n.eaten.p),
     objetivo_kcal: n.target, tipo_dia: p.tipo, comidas: `${n.done}/${n.need}`, dieta_ok: n.ok ? "sí" : n.any ? "no" : "",
     extras: (d.extra || []).map(x => `${x.n} (${Math.round(x.k)} kcal)`).join("; "),
-    boxeo: d.boxeo === true ? "sí" : d.boxeo === false ? "no" : "", pesas: (d.gym || {}).done ? `sí (${p.gym || "-"})` : "",
+    boxeo: d.boxeo === true ? "sí" : d.boxeo === false ? "no" : "", pesas: (d.gym || {}).done === true ? `sí (${p.gym || "-"})` : (d.gym || {}).done === false ? "no" : "",
     cintura: m.cintura ?? "", cuello: m.cuello ?? "", cadera: m.cadera ?? "", pecho: m.pecho ?? "", brazo: m.brazo ?? "", muslo: m.muslo ?? "", gemelo: m.gemelo ?? "",
     dominadas: t.dominadas ?? "", flexiones: t.flexiones ?? "", cooper_m: t.cooper ?? "", xp: dayXP(k), json: JSON.stringify(d),
   };
