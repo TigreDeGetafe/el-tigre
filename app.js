@@ -343,6 +343,38 @@ function renderTigre() {
   $("#btnTests").onclick = () => formSheet("Test de marcas", "tests", [
     ["dominadas", "Dominadas limpias", "rep"], ["flexiones", "Flexiones seguidas", "rep"], ["plancha", "Plancha", "s"], ["salto", "Salto horizontal", "cm"], ["cooper", "Cooper (12 min)", "m"]], "Una vez al mes, mismo día y hora.");
 }
+// ---------- Pulsómetro (Polar H10 → Polar Flow → aquí) ----------
+const ZONAS = [[90, "Máximo", "var(--bad)"], [80, "Duro", "var(--acc)"], [70, "Moderado", "var(--ok)"], [60, "Suave", "var(--water)"], [0, "Muy suave", "var(--gray)"]];
+function fcMax() {
+  let m = Math.round(208 - 0.7 * PLAN.perfil.edad); // Tanaka, hasta que registres una máxima mayor
+  for (const k of sortedDays()) for (const h of [peek(k).boxeoHR, peek(k).gymHR]) if (h && num(h.fcx) > m) m = h.fcx;
+  return m;
+}
+function pesoEn(k) { const l = latest("peso", null, k); return l ? l.v : (num(startOf("peso", null, null)) || 80); }
+function hrInfo(h, k) {
+  if (!h || !num(h.min)) return null;
+  const w = pesoEn(k), edad = PLAN.perfil.edad, min = h.min;
+  const est = num(h.fcm) ? min * (-55.0969 + 0.6309 * h.fcm + 0.1988 * w + 0.2017 * edad) / 4.184 : null; // Keytel 2005, hombres
+  const total = num(h.kcal) ?? est;
+  const reposo = (10 * w + 6.25 * PLAN.perfil.altura - 5 * edad + 5) * 1.2 / 1440 * min;
+  const pct = num(h.fcm) ? Math.round(h.fcm / fcMax() * 100) : null;
+  const z = pct != null ? ZONAS.find(x => pct >= x[0]) : null;
+  return { min, total, neto: total != null ? Math.max(0, total - reposo) : null, estimada: num(h.kcal) == null, pct, zona: z };
+}
+function hrBlock(key, k, title) {
+  const i = hrInfo(peek(k)[key], k), h = peek(k)[key] || {};
+  const res = i ? `<div class="hrsum">
+      <span>⏱ <b>${Math.round(i.min)}</b> min</span>${num(h.fcm) ? `<span>❤️ <b>${h.fcm}</b> media</span>` : ""}${num(h.fcx) ? `<span>⬆️ <b>${h.fcx}</b> máx</span>` : ""}
+      ${i.total != null ? `<span>🔥 <b>${Math.round(i.total)}</b> kcal${i.estimada ? "*" : ""}</span>` : ""}</div>
+      ${i.zona ? `<div class="zona"><i style="width:${Math.min(100, i.pct)}%;background:${i.zona[2]}"></i></div><div class="sub">Esfuerzo medio: <b style="color:${i.zona[2]}">${i.zona[1]}</b> · ${i.pct} % de tu FC máxima (${fcMax()})${i.estimada && i.total != null ? " · *kcal calculadas con tus pulsaciones" : ""}</div>` : ""}` : "";
+  return `<div class="hrbox">${res}<button class="btn ghost wide small" data-hr="${key}" data-hrt="${title}">⌚ ${i ? "Editar datos del pulsómetro" : "Añadir datos del pulsómetro"}</button></div>`;
+}
+// Media de kcal netas (las que suman al gasto de un día sin entreno) de tus sesiones medidas
+function kcalMedidas(key) {
+  const v = []; for (const k of sortedDays().reverse()) { const i = hrInfo(peek(k)[key], k); if (i && i.neto != null) v.push(i.neto); if (v.length >= 10) break; }
+  return v.length ? { media: v.reduce((a, b) => a + b, 0) / v.length, n: v.length } : null;
+}
+
 // ---------- Gráfica de bajada de peso ----------
 let GRAF = "3m"; // "3m" = 3 meses · "meta" = hasta llegar a 65 kg
 function pesoInicio() {
@@ -351,13 +383,13 @@ function pesoInicio() {
   return k ? { k, w: num(peek(k).peso) } : null;
 }
 // Simula día a día: gasto (Mifflin × 1,2 + boxeo + pesas) menos lo que se come
-function proyecta(w0, k0, dias, malo) {
+function proyecta(w0, k0, dias, malo, boxK = PLAN.proyeccion.boxeoKcal, gymK = PLAN.proyeccion.gymKcal) {
   const P = PLAN.proyeccion, pf = PLAN.perfil, O = PLAN.objetivos, out = [w0];
   let w = w0, k = k0;
   for (let i = 0; i < dias; i++) {
     const dow = dateOf(k).getDay(), entreno = dow >= 1 && dow <= 5;
     const gym = dow >= 1 && dow <= 3 || (dow === 5 && weekNum(k) >= 4);
-    const gasto = (10 * w + 6.25 * pf.altura - 5 * pf.edad + 5) * 1.2 + (entreno ? P.boxeoKcal : 0) + (gym ? P.gymKcal : 0);
+    const gasto = (10 * w + 6.25 * pf.altura - 5 * pf.edad + 5) * 1.2 + (entreno ? boxK : 0) + (gym ? gymK : 0);
     let come = entreno ? O.kcalEntreno : O.kcalDescanso;
     if (malo && !entreno) come += P.findeMalExtra;
     else if (!malo && dow === 6) come += P.comidaLibreExtra;
@@ -369,10 +401,12 @@ function proyecta(w0, k0, dias, malo) {
 function grafPeso() {
   const ini = pesoInicio(), O = PLAN.objetivos;
   if (!ini) return `<div class="card"><h2>📉 Bajada de peso</h2><div class="sub">Pésate en ayunas y aquí aparecerá tu gráfica: la línea del plan, la de hacerlo mal y la tuya.</div></div>`;
-  const ideal0 = proyecta(ini.w, ini.k, 400, false);
+  const mB = kcalMedidas("boxeoHR"), mG = kcalMedidas("gymHR");
+  const boxK = mB ? mB.media : PLAN.proyeccion.boxeoKcal, gymK = mG ? mG.media : PLAN.proyeccion.gymKcal;
+  const ideal0 = proyecta(ini.w, ini.k, 400, false, boxK, gymK);
   const llega = ideal0.findIndex(w => w <= O.peso);
   const dias = GRAF === "meta" && llega > 0 ? Math.ceil((llega + 7) / 7) * 7 : 91;
-  const ideal = ideal0.slice(0, dias + 1), mal = proyecta(ini.w, ini.k, dias, true);
+  const ideal = ideal0.slice(0, dias + 1), mal = proyecta(ini.w, ini.k, dias, true, boxK, gymK);
   const real = [];
   for (let i = 0; i <= dias; i++) { const w = num(peek(addDays(ini.k, i)).peso); if (w != null) real.push([i, w]); }
   const hoyI = Math.round((dateOf(TODAY()) - dateOf(ini.k)) / 864e5);
@@ -411,10 +445,11 @@ function grafPeso() {
     </svg>
     <div class="legend"><span><i style="background:var(--ok)"></i>Plan</span><span><i style="background:var(--bad)"></i>Fines de semana mal</span><span><i style="background:var(--acc)"></i>Tu peso</span></div>
     <div class="sub" style="margin-top:8px">${txt}${fechaMeta ? ` Siguiendo el plan llegas a ${O.peso} kg hacia el <b style="color:var(--ink)">${nice(addDays(ini.k, llega))}</b>; comiendo mal los fines de semana, en 3 meses solo bajarías ${fmt(ini.w - mal[Math.min(91, mal.length - 1)])} kg.` : ""}</div>
+    <div class="sub" style="margin-top:6px;font-size:12px">${mB ? `🥊 Boxeo: <b style="color:var(--ink)">${Math.round(boxK)} kcal</b> extra por sesión (${mB.n === 1 ? "tu primera sesión medida" : `media de tus ${mB.n} sesiones medidas`})` : `🥊 Boxeo: ${boxK} kcal por sesión (estimado; mide con el pulsómetro para afinarlo)`}${mG ? ` · 🏋️ Pesas: <b style="color:var(--ink)">${Math.round(gymK)} kcal</b> (${mG.n === 1 ? "1 sesión medida" : `${mG.n} sesiones medidas`})` : ""}</div>
   </div>`;
 }
-function formSheet(title, key, fields, hint) {
-  const t = TODAY(), cur = peek(t)[key] || {};
+function formSheet(title, key, fields, hint, t = TODAY(), after) {
+  const cur = peek(t)[key] || {};
   openSheet(`<h3>${title}</h3><div class="sub" style="margin-bottom:8px">${hint}</div>
     ${fields.map(([id, lab, u]) => `<div class="field"><label for="f_${id}">${lab} <span class="muted">${u}</span></label><input id="f_${id}" inputmode="decimal" value="${cur[id] != null ? String(cur[id]).replace(".", ",") : ""}"></div>`).join("")}
     <div class="row" style="margin-top:14px"><button class="btn ghost grow" id="fCancel">Cancelar</button><button class="btn grow" id="fSave">Guardar</button></div>`, root => {
@@ -423,6 +458,7 @@ function formSheet(title, key, fields, hint) {
       const o = {};
       for (const [id] of fields) { const v = parseNum(root.querySelector("#f_" + id).value); if (v != null) o[id] = v; }
       if (Object.keys(o).length) day(t)[key] = o; else delete day(t)[key];
+      if (after) after(o);
       save(t); checkLogros(); closeSheet(); toast("Guardado"); renderAll();
     };
   });
@@ -521,7 +557,8 @@ function renderEntreno() {
       <div class="blocks">${BOXEO.bloques.map(b => `<div class="blk"><b>${b.e}</b><strong>${b.n}</strong><span>${b.min} min · ${b.d}</span></div>`).join("")}</div>
       ${plan.sparring ? `<div class="warn">${BOXEO.sparring.e} <b>${BOXEO.sparring.n}.</b> ${BOXEO.sparring.d}</div>` : ""}
       <div class="sub" style="margin-top:8px">El contenido lo marca Rober cada día.</div>
-      <div class="seg"><button class="yes ${d.boxeo === true ? "on" : ""}" data-box="1">✓ He ido</button><button class="no ${d.boxeo === false ? "on" : ""}" data-box="0">✗ No he ido</button></div></div>`;
+      <div class="seg"><button class="yes ${d.boxeo === true ? "on" : ""}" data-box="1">✓ He ido</button><button class="no ${d.boxeo === false ? "on" : ""}" data-box="0">✗ No he ido</button></div>
+      ${d.boxeo === false ? "" : hrBlock("boxeoHR", k, "Boxeo")}</div>`;
   } else {
     html += `<div class="card"><h2>😴 Descanso de boxeo</h2><div class="sub">Camina 45-60 minutos y llega a tus pasos. El fin de semana se gana en la cocina.</div></div>`;
   }
@@ -529,6 +566,7 @@ function renderEntreno() {
     const done = ses.ej.filter(e => (g.ex || {})[e.id] && (g.ex[e.id].sets || []).filter(Boolean).length >= setsFor(e, firstWeeks)).length;
     html += `<div class="card" style="padding-bottom:10px"><h2>${ses.e} Pesas · ${ses.n} <small>${done} / ${ses.ej.length}</small></h2>
       <div class="seg" style="margin:4px 0 10px"><button class="yes ${g.done === true ? "on" : ""}" data-gym="1">✓ He ido</button><button class="no ${g.done === false ? "on" : ""}" data-gym="0">✗ No he ido</button></div>
+      ${g.done === false ? "" : hrBlock("gymHR", k, "Pesas")}
       ${firstWeeks ? `<div class="sub">Semanas 1-2: solo 2 series por ejercicio.</div>` : ""}
       <ul class="rules">${GYM.reglas.slice(1).map(r => `<li>${r}</li>`).join("")}</ul></div>
       <div class="carousel" id="car">${ses.ej.map((e, i) => exCard(e, i, ses.ej.length, g, firstWeeks)).join("")}</div>
@@ -542,6 +580,15 @@ function renderEntreno() {
   root.querySelectorAll("[data-box]").forEach(b => b.onclick = () => {
     const v = b.dataset.box === "1"; day(k).boxeo = d.boxeo === v ? undefined : v; if (day(k).boxeo === undefined) delete day(k).boxeo;
     save(k); checkLogros(); if (v && day(k).boxeo) toast("🥊 +30 XP"); renderAll();
+  });
+  root.querySelectorAll("[data-hr]").forEach(b => b.onclick = () => {
+    const key = b.dataset.hr;
+    formSheet(`⌚ Pulsómetro · ${b.dataset.hrt}`, key, [["min", "Duración", "min"], ["fcm", "FC media", "ppm"], ["fcx", "FC máxima", "ppm"], ["kcal", "Calorías", "kcal"]],
+      "Cópialos del resumen del entreno en Polar Flow. Si dejas las calorías vacías, las calculo con tus pulsaciones.", k, o => {
+        if (!Object.keys(o).length) return;
+        if (key === "boxeoHR" && day(k).boxeo !== true) day(k).boxeo = true;
+        if (key === "gymHR") { const G = day(k).gym = day(k).gym || {}; if (G.done !== true) G.done = true; }
+      });
   });
   if (!ses) return;
   root.querySelectorAll("[data-set]").forEach(b => b.onclick = () => {
@@ -664,7 +711,7 @@ function settings() {
     ${s.lastError ? `<div class="warn">Último error: ${esc(s.lastError)}</div>` : ""}
     <div id="sTest" class="sub" style="margin:8px 0"></div>
     <div class="row"><button class="btn ghost grow" id="sProbar">Probar conexión</button><button class="btn grow" id="sSave">Guardar y sincronizar</button></div>
-    <div class="sub" style="margin-top:10px;text-align:center">Versión de la app: <b>4</b></div>
+    <div class="sub" style="margin-top:10px;text-align:center">Versión de la app: <b>5</b></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sAll">Subir todo</button><button class="btn ghost grow" id="sRest">Traer de Google</button></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sExp">Exportar copia</button><button class="btn ghost grow" id="sClose">Cerrar</button></div>`, r => {
     r.querySelector("#sProbar").onclick = async () => {
