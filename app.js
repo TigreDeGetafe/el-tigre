@@ -558,7 +558,7 @@ function renderEntreno() {
       ${plan.sparring ? `<div class="warn">${BOXEO.sparring.e} <b>${BOXEO.sparring.n}.</b> ${BOXEO.sparring.d}</div>` : ""}
       <div class="sub" style="margin-top:8px">El contenido lo marca Rober cada día.</div>
       <div class="seg"><button class="yes ${d.boxeo === true ? "on" : ""}" data-box="1">✓ He ido</button><button class="no ${d.boxeo === false ? "on" : ""}" data-box="0">✗ No he ido</button></div>
-      ${d.boxeo === false ? "" : hrBlock("boxeoHR", k, "Boxeo")}</div>`;
+      ${hrBlock("boxeoHR", k, "Boxeo")}</div>`;
   } else {
     html += `<div class="card"><h2>😴 Descanso de boxeo</h2><div class="sub">Camina 45-60 minutos y llega a tus pasos. El fin de semana se gana en la cocina.</div></div>`;
   }
@@ -566,7 +566,7 @@ function renderEntreno() {
     const done = ses.ej.filter(e => (g.ex || {})[e.id] && (g.ex[e.id].sets || []).filter(Boolean).length >= setsFor(e, firstWeeks)).length;
     html += `<div class="card" style="padding-bottom:10px"><h2>${ses.e} Pesas · ${ses.n} <small>${done} / ${ses.ej.length}</small></h2>
       <div class="seg" style="margin:4px 0 10px"><button class="yes ${g.done === true ? "on" : ""}" data-gym="1">✓ He ido</button><button class="no ${g.done === false ? "on" : ""}" data-gym="0">✗ No he ido</button></div>
-      ${g.done === false ? "" : hrBlock("gymHR", k, "Pesas")}
+      ${hrBlock("gymHR", k, "Pesas")}
       ${firstWeeks ? `<div class="sub">Semanas 1-2: solo 2 series por ejercicio.</div>` : ""}
       <ul class="rules">${GYM.reglas.slice(1).map(r => `<li>${r}</li>`).join("")}</ul></div>
       <div class="carousel" id="car">${ses.ej.map((e, i) => exCard(e, i, ses.ej.length, g, firstWeeks)).join("")}</div>
@@ -711,7 +711,7 @@ function settings() {
     ${s.lastError ? `<div class="warn">Último error: ${esc(s.lastError)}</div>` : ""}
     <div id="sTest" class="sub" style="margin:8px 0"></div>
     <div class="row"><button class="btn ghost grow" id="sProbar">Probar conexión</button><button class="btn grow" id="sSave">Guardar y sincronizar</button></div>
-    <div class="sub" style="margin-top:10px;text-align:center">Versión de la app: <b>5</b></div>
+    <div class="sub" style="margin-top:10px;text-align:center">Versión de la app: <b>6</b></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sAll">Subir todo</button><button class="btn ghost grow" id="sRest">Traer de Google</button></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sExp">Exportar copia</button><button class="btn ghost grow" id="sClose">Cerrar</button></div>`, r => {
     r.querySelector("#sProbar").onclick = async () => {
@@ -734,17 +734,41 @@ function settings() {
 // =====================================================================
 const TITLES = ["El Tigre", "Dieta", "Boxeo y pesas"];
 function renderAll() { renderTigre(); renderDieta(); renderEntreno(); }
-function goTab(i, smooth = true) { const p = $("#pager"); p.scrollTo({ left: i * p.clientWidth, behavior: smooth ? "smooth" : "auto" }); }
+// Pestañas: se cambian con la barra de abajo o deslizando en horizontal (no dentro del carrusel ni de la tira de días)
+let TAB = 0;
+function goTab(i) {
+  TAB = Math.max(0, Math.min(2, i));
+  const t = $("#track"); t.classList.remove("drag"); t.style.transform = `translateX(${-TAB * 100}%)`;
+  document.querySelectorAll("#tabs button").forEach((b, j) => b.classList.toggle("on", j === TAB));
+  $("#title").textContent = TITLES[TAB] || "El Tigre";
+}
 function initTabs() {
-  const p = $("#pager"), btns = [...document.querySelectorAll("#tabs button")];
-  btns.forEach(b => b.onclick = () => goTab(+b.dataset.i));
-  p.addEventListener("scroll", () => {
-    const i = Math.round(p.scrollLeft / p.clientWidth);
-    btns.forEach((b, j) => b.classList.toggle("on", j === i)); $("#title").textContent = TITLES[i] || "El Tigre";
+  const p = $("#pager"), t = $("#track");
+  document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => goTab(+b.dataset.i));
+  let x0, y0, t0, dir = null, dx = 0;
+  p.addEventListener("touchstart", e => {
+    dir = null; dx = 0;
+    if (e.touches.length !== 1 || e.target.closest(".carousel, .week, input, textarea, .sheet")) { dir = "no"; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
   }, { passive: true });
-  // que el carrusel de ejercicios y la tira de días no cambien de pestaña
-  p.addEventListener("touchstart", e => { if (e.target.closest(".carousel")) p.style.overflowX = "hidden"; }, { passive: true });
-  p.addEventListener("touchend", () => { p.style.overflowX = ""; }, { passive: true });
+  p.addEventListener("touchmove", e => {
+    if (dir === "no") return;
+    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+    if (!dir) { if (Math.abs(mx) < 10 && Math.abs(my) < 10) return; dir = Math.abs(mx) > Math.abs(my) * 1.4 ? "x" : "no"; if (dir === "no") return; }
+    e.preventDefault(); // deslizamiento horizontal: no dejar que la página se mueva en vertical a la vez
+    dx = mx; const W = p.clientWidth;
+    const borde = (TAB === 0 && dx > 0) || (TAB === 2 && dx < 0); // resistencia en los extremos
+    t.classList.add("drag"); t.style.transform = `translateX(${-TAB * W + (borde ? dx / 3 : dx)}px)`;
+  }, { passive: false });
+  const fin = () => {
+    if (dir !== "x") { dir = null; return; }
+    const W = p.clientWidth, v = Math.abs(dx) / Math.max(1, Date.now() - t0);
+    let n = TAB; if (Math.abs(dx) > W * 0.28 || (v > 0.45 && Math.abs(dx) > 40)) n += dx < 0 ? 1 : -1;
+    dir = null; goTab(n);
+  };
+  p.addEventListener("touchend", fin, { passive: true });
+  p.addEventListener("touchcancel", fin, { passive: true });
+  window.addEventListener("resize", () => goTab(TAB));
 }
 $("#btnSettings").onclick = settings;
 window.addEventListener("online", () => sync());
