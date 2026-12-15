@@ -664,6 +664,7 @@ function settings() {
     ${s.lastError ? `<div class="warn">Último error: ${esc(s.lastError)}</div>` : ""}
     <div id="sTest" class="sub" style="margin:8px 0"></div>
     <div class="row"><button class="btn ghost grow" id="sProbar">Probar conexión</button><button class="btn grow" id="sSave">Guardar y sincronizar</button></div>
+    <div class="sub" style="margin-top:10px;text-align:center">Versión de la app: <b>4</b></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sAll">Subir todo</button><button class="btn ghost grow" id="sRest">Traer de Google</button></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sExp">Exportar copia</button><button class="btn ghost grow" id="sClose">Cerrar</button></div>`, r => {
     r.querySelector("#sProbar").onclick = async () => {
@@ -705,4 +706,11 @@ document.addEventListener("visibilitychange", () => {
 });
 initTabs(); checkLogros(true); renderAll();
 if (S.settings.url) { setSync(S.dirty.length ? "pend" : "ok", S.dirty.length ? "Pendiente" : "Sincronizado"); sync(); fetchReportes(); } else setSync("", "Local");
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+// Actualizaciones: busca versión nueva al abrir o volver a la app, y recarga sola cuando la instala
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  const habia = !!navigator.serviceWorker.controller; let recargado = false;
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reg.update().catch(() => {}); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (habia && !recargado) { recargado = true; location.reload(); } });
+}
