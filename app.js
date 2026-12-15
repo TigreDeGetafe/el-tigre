@@ -711,7 +711,7 @@ function settings() {
     ${s.lastError ? `<div class="warn">Último error: ${esc(s.lastError)}</div>` : ""}
     <div id="sTest" class="sub" style="margin:8px 0"></div>
     <div class="row"><button class="btn ghost grow" id="sProbar">Probar conexión</button><button class="btn grow" id="sSave">Guardar y sincronizar</button></div>
-    <div class="sub" style="margin-top:10px;text-align:center">Versión de la app: <b>6</b></div>
+    <div class="sub" style="margin-top:10px;text-align:center">Versión de la app: <b>7</b></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sAll">Subir todo</button><button class="btn ghost grow" id="sRest">Traer de Google</button></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sExp">Exportar copia</button><button class="btn ghost grow" id="sClose">Cerrar</button></div>`, r => {
     r.querySelector("#sProbar").onclick = async () => {
@@ -734,41 +734,23 @@ function settings() {
 // =====================================================================
 const TITLES = ["El Tigre", "Dieta", "Boxeo y pesas"];
 function renderAll() { renderTigre(); renderDieta(); renderEntreno(); }
-// Pestañas: se cambian con la barra de abajo o deslizando en horizontal (no dentro del carrusel ni de la tira de días)
+// Pestañas: scroll nativo del iPhone (suave), con la barra de abajo o deslizando.
+// El carrusel y la tira de días no arrastran la pestaña (overscroll-behavior / touch-action en el CSS).
 let TAB = 0;
-function goTab(i) {
-  TAB = Math.max(0, Math.min(2, i));
-  const t = $("#track"); t.classList.remove("drag"); t.style.transform = `translateX(${-TAB * 100}%)`;
+function goTab(i, smooth = true) { const p = $("#pager"); TAB = Math.max(0, Math.min(2, i)); p.scrollTo({ left: TAB * p.clientWidth, behavior: smooth ? "smooth" : "auto" }); marcarTab(); }
+function marcarTab() {
   document.querySelectorAll("#tabs button").forEach((b, j) => b.classList.toggle("on", j === TAB));
   $("#title").textContent = TITLES[TAB] || "El Tigre";
 }
 function initTabs() {
-  const p = $("#pager"), t = $("#track");
+  const p = $("#pager");
   document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => goTab(+b.dataset.i));
-  let x0, y0, t0, dir = null, dx = 0;
-  p.addEventListener("touchstart", e => {
-    dir = null; dx = 0;
-    if (e.touches.length !== 1 || e.target.closest(".carousel, .week, input, textarea, .sheet")) { dir = "no"; return; }
-    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+  let raf = 0;
+  p.addEventListener("scroll", () => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; const i = Math.round(p.scrollLeft / p.clientWidth); if (i !== TAB) { TAB = i; marcarTab(); } });
   }, { passive: true });
-  p.addEventListener("touchmove", e => {
-    if (dir === "no") return;
-    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
-    if (!dir) { if (Math.abs(mx) < 10 && Math.abs(my) < 10) return; dir = Math.abs(mx) > Math.abs(my) * 1.4 ? "x" : "no"; if (dir === "no") return; }
-    e.preventDefault(); // deslizamiento horizontal: no dejar que la página se mueva en vertical a la vez
-    dx = mx; const W = p.clientWidth;
-    const borde = (TAB === 0 && dx > 0) || (TAB === 2 && dx < 0); // resistencia en los extremos
-    t.classList.add("drag"); t.style.transform = `translateX(${-TAB * W + (borde ? dx / 3 : dx)}px)`;
-  }, { passive: false });
-  const fin = () => {
-    if (dir !== "x") { dir = null; return; }
-    const W = p.clientWidth, v = Math.abs(dx) / Math.max(1, Date.now() - t0);
-    let n = TAB; if (Math.abs(dx) > W * 0.28 || (v > 0.45 && Math.abs(dx) > 40)) n += dx < 0 ? 1 : -1;
-    dir = null; goTab(n);
-  };
-  p.addEventListener("touchend", fin, { passive: true });
-  p.addEventListener("touchcancel", fin, { passive: true });
-  window.addEventListener("resize", () => goTab(TAB));
+  window.addEventListener("resize", () => goTab(TAB, false));
 }
 $("#btnSettings").onclick = settings;
 window.addEventListener("online", () => sync());
