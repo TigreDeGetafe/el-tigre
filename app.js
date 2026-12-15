@@ -165,6 +165,52 @@ function checkLogros(silent) {
   }
 }
 
+// ---------- Reporte diario ----------
+const ESTADOS = {
+  gym_box: { e: "🥊🏋️", t: "Gimnasio y boxeo", c: "var(--ok)" },
+  gym:     { e: "🏋️", t: "Gimnasio, sin boxeo", c: "#ffb066" },
+  box:     { e: "🥊", t: "Boxeo, sin gimnasio", c: "#ffb066" },
+  nada:    { e: "😴", t: "Ni gimnasio ni boxeo", c: "var(--bad)" },
+};
+function localEstado(k) {
+  const d = peek(k), box = d.boxeo === true, gym = !!(d.gym || {}).done;
+  return box && gym ? "gym_box" : gym ? "gym" : box ? "box" : "nada";
+}
+const reporteDe = k => (S.reportes || []).find(r => r.fecha === k);
+const estadoDe = k => { const r = reporteDe(k); return r && ESTADOS[r.estado] ? r.estado : localEstado(k); };
+async function fetchReportes() {
+  if (!S.settings.url || !navigator.onLine) return;
+  try {
+    const u = S.settings.url + (S.settings.url.includes("?") ? "&" : "?") + "action=reportes&token=" + encodeURIComponent(S.settings.token);
+    const j = await call(u);
+    if (j.ok && Array.isArray(j.reportes)) { S.reportes = j.reportes; localStorage.setItem(KEY, JSON.stringify(S)); renderTigre(); }
+  } catch (e) { /* sin reporte nuevo: se queda el último guardado */ }
+}
+function reporteCard() {
+  const ayer = addDays(TODAY(), -1), r = reporteDe(ayer) || (S.reportes || [])[0];
+  const k = r ? r.fecha : ayer, est = ESTADOS[r && ESTADOS[r.estado] ? r.estado : localEstado(k)];
+  const strip = Array.from({ length: 7 }, (_, i) => addDays(TODAY(), i - 7)).map(x => {
+    const s = ESTADOS[estadoDe(x)];
+    return `<div class="rs"><b>${s.e}</b><span>${DIAS_C[dateOf(x).getDay()]}</span></div>`;
+  }).join("");
+  const dat = (r && r.datos) || {};
+  return `<div class="card rep" style="border-left:5px solid ${est.c}">
+    <h2>📋 Reporte · ${cap(nice(k))}</h2>
+    <div class="estado" style="color:${est.c}"><b>${est.e}</b>${r ? esc(r.titulo || est.t) : est.t}</div>
+    ${r ? `${r.plan ? `<div class="sub">${esc(r.plan)}</div>` : ""}
+      ${r.resumen ? `<p class="rtxt">${esc(r.resumen)}</p>` : ""}
+      ${(r.puntos || []).length ? `<ul class="rules">${r.puntos.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">
+        ${dat.peso != null && dat.peso !== "" ? `<span class="pill">⚖️ ${fmt(+dat.peso)} kg</span>` : ""}
+        ${dat.kcal != null ? `<span class="pill">🍽️ ${Math.round(+dat.kcal)} / ${dat.objetivo_kcal || "—"} kcal</span>` : ""}
+        ${dat.proteina != null ? `<span class="pill">💪 ${Math.round(+dat.proteina)} g prot</span>` : ""}
+        ${dat.agua_ml != null ? `<span class="pill">💧 ${(+dat.agua_ml / 1000).toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 2 })} L</span>` : ""}
+      </div>`
+      : `<div class="sub">Calculado en el móvil. El reporte de Claude llega cada noche a las 00:00.</div>`}
+    <div class="repstrip">${strip}</div>
+  </div>`;
+}
+
 // ---------- UI común ----------
 function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove("on"), 2600); }
 function weekStrip(id) {
@@ -246,7 +292,7 @@ function renderTigre() {
     const k = keyOf(new Date(y, m, i, 12)), x = dayXP(k), s = x >= 60 ? 3 : x >= 30 ? 2 : x > 0 ? 1 : 0;
     cells += `<div class="d s${s} ${k === t ? "today" : ""} ${k > t ? "fut" : ""}">${i}</div>`;
   }
-  $("#pTigre").innerHTML = `
+  $("#pTigre").innerHTML = reporteCard() + `
   <div class="card">
     <div class="hero">
       <div class="avatar">${avatarSVG(lvl, b)}</div>
@@ -578,8 +624,8 @@ function initTabs() {
 $("#btnSettings").onclick = settings;
 window.addEventListener("online", () => sync());
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") { renderAll(); sync(); }
+  if (document.visibilityState === "visible") { renderAll(); sync(); fetchReportes(); }
 });
 initTabs(); checkLogros(true); renderAll();
-if (S.settings.url) { setSync(S.dirty.length ? "pend" : "ok", S.dirty.length ? "Pendiente" : "Sincronizado"); sync(); } else setSync("", "Local");
+if (S.settings.url) { setSync(S.dirty.length ? "pend" : "ok", S.dirty.length ? "Pendiente" : "Sincronizado"); sync(); fetchReportes(); } else setSync("", "Local");
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
