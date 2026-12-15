@@ -141,6 +141,47 @@ nav.tabs button.on{background:var(--card2);color:var(--ink)}
 .hrsum{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--gray);margin-bottom:8px}.hrsum b{color:var(--ink)}
 .zona{height:6px;background:var(--card2);border-radius:4px;overflow:hidden;margin-bottom:6px}.zona i{display:block;height:100%;border-radius:4px}
 .hrbox .btn{margin-top:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chip{height:34px;padding:0 12px;border-radius:17px;background:var(--card2);color:var(--gray);font-size:13px;font-weight:600;border:1px solid transparent}
+.chip.on{background:rgba(255,122,26,.16);color:var(--acc);border-color:var(--acc)}
+.plan{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.plan .seg{margin-top:2px}
+.sugs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+ul.compra{margin:6px 0;padding-left:18px;font-size:14px;line-height:1.7}
+.scan{position:relative;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:4/3}
+.scan video{width:100%;height:100%;object-fit:cover}
+.scanline{position:absolute;left:10%;right:10%;top:50%;height:2px;background:var(--bad);box-shadow:0 0 8px var(--bad)}
+.mult{display:flex;gap:6px;margin-top:8px}
+.mult button{flex:1;height:30px;border-radius:9px;background:var(--card2);color:var(--gray);font-size:13px;font-weight:700}
+.mult button.on{background:rgba(255,122,26,.16);color:var(--acc)}
+.rpe{margin-top:12px}
+.rpes{display:grid;grid-template-columns:repeat(11,1fr);gap:3px;margin-top:6px}
+.rpes button{height:34px;border-radius:8px;background:var(--card2);color:var(--gray);font-weight:700;font-size:13px}
+.rpes button.on{background:var(--acc);color:#2a1200}
+.cbars{display:flex;gap:6px;height:90px;align-items:flex-end;margin-top:6px}
+.cbars div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px}
+.cbars i{display:block;width:100%;background:var(--acc);border-radius:6px 6px 2px 2px;min-height:2px}
+.cbars span{font-size:11px;color:var(--muted)}
+.sube{margin:6px 0;padding:8px 10px;border-radius:10px;background:rgba(61,220,132,.12);color:var(--ok);font-size:13px;font-weight:600}
+.diario{margin-top:12px}.diario .btn{margin-top:8px}
+.field.col{flex-direction:column;align-items:stretch;gap:4px}
+textarea{width:100%;background:var(--card2);border:0;border-radius:10px;padding:10px;color:var(--ink);font:inherit;resize:vertical}
+input[type=time]{background:var(--card2);border:0;border-radius:10px;padding:8px;color:var(--ink);font:inherit;width:100%}
+select{background:var(--card2);color:var(--ink);border:0;border-radius:10px;padding:8px;font:inherit;flex:1}
+.big{font-size:30px;font-weight:800;line-height:1.1;margin:4px 0}.big span{font-size:14px;font-weight:600;color:var(--gray)}
+.ck{margin-bottom:4px}
+.linkbtn{color:var(--acc);font-size:13px;font-weight:600}
+.ritmo{font-size:13px;font-weight:700;margin-top:6px}
+.rachas{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:4px}
+.rachas div{background:var(--card2);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:2px}
+.rachas b{font-size:18px}.rachas span{font-size:11px;color:var(--gray)}
+.reto{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--card2);display:flex;flex-direction:column;gap:2px;font-size:14px}
+.reto span{font-size:12px;color:var(--gray)}.reto.ok{background:rgba(61,220,132,.12)}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.cmp img{width:100%;border-radius:10px;display:block}.cmp span{font-size:12px;color:var(--gray)}
+.zbar{display:flex;height:8px;border-radius:4px;overflow:hidden;margin:4px 0;background:var(--card2)}
+.rest{position:fixed;left:16px;right:16px;bottom:calc(var(--safe-b) + 84px);background:var(--acc);color:#2a1200;border-radius:16px;padding:10px 12px;display:none;align-items:center;gap:10px;font-weight:700;z-index:15}
+.rest.on{display:flex}.rest b{font-size:22px;flex:1}.rest button{background:rgba(0,0,0,.15);color:#2a1200;border-radius:10px;height:34px;padding:0 12px;font-weight:700}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--gray);margin-top:4px}
 .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
 .carousel{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;margin:0 -16px;padding:0 16px 4px;scroll-padding:0 16px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
@@ -204,10 +245,12 @@ ul.rules{margin:6px 0 0;padding-left:18px;color:var(--gray);font-size:14px}
     <button data-i="2"><b>🥊</b>Boxeo y pesas</button>
   </nav>
 </div>
+<div class="rest" id="rest"><span>⏱ Descanso</span><b id="restT">1:30</b><button id="restMas">+15 s</button><button id="restFin">Saltar</button></div>
 <div class="sheet" id="sheet"><div class="in" id="sheetIn"></div></div>
 <div class="toast" id="toast"></div>
 <script src="plan.js"></script>
 <script src="poses.js"></script>
+<script src="extras.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

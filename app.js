@@ -70,7 +70,9 @@ function mealChoice(k, meal) {
 }
 function mealItems(k, meal, plan) {
   let items = [...mealChoice(k, meal).items];
-  if (meal.id === "cena" && plan.libre && ((peek(k).meals || {}).cena || {}).libre) items = LIBRE[0].items;
+  if (meal.id === "cena" && plan.libre && ((peek(k).meals || {}).cena || {}).libre) return LIBRE[0].items;
+  const x = (((peek(k).meals || {})[meal.id]) || {}).x || 1;
+  if (x !== 1) items = items.map(i => ({ ...i, q: Math.round(i.q * x * 100) / 100 }));
   return items;
 }
 function dayNutrition(k) {
@@ -82,7 +84,7 @@ function dayNutrition(k) {
     if ((meals[m.id] || {}).done) { eaten = addM(eaten, mac); if (!m.optional) done++; }
   }
   for (const x of d.extra || []) eaten = addM(eaten, { k: x.k || 0, p: x.p || 0, c: 0, f: 0 });
-  const target = tpl.kcal();
+  const target = tpl.kcal() + (dateOf(k).getDay() === 6 ? (PLAN.objetivos.sabadoExtra || 0) : 0);
   const ok = need > 0 && done === need && eaten.k <= target + 100;
   const over = eaten.k > target + 100;
   return { eaten, planned, target, done, need, ok, over, any: done > 0 || (d.extra || []).length > 0 };
@@ -113,7 +115,7 @@ function body() {
   const waist = cint ? cint.v : null, neck = cue ? cue.v : null;
   const bf = waist && neck ? navy(waist, neck) : null, lean = bf != null && w ? w * (1 - bf / 100) : null;
   const dom = latest("dominadas", "tests"), flex = latest("flexiones", "tests"), coo = latest("cooper", "tests");
-  return { w, peso, avg: weekAvg(), waist, neck, bf, lean,
+  return { w, peso, avg: tendencia(), waist, neck, bf, lean,
     dom: dom ? dom.v : null, flex: flex ? flex.v : null, coo: coo ? coo.v : null };
 }
 const clamp01 = x => Math.max(0, Math.min(1, x));
@@ -134,9 +136,12 @@ function dayXP(k) {
   if (dayNutrition(k).ok) xp += 20;
   if (d.medidas && Object.keys(d.medidas).length) xp += 20;
   if (d.tests && Object.keys(d.tests).length) xp += 20;
+  if ((d.checkin || {}).hecho) xp += 5;
+  if (d.diario) xp += 5;
+  if (d.rpe && Object.keys(d.rpe).length) xp += 5;
   return xp;
 }
-function totalXP() { return sortedDays().reduce((s, k) => s + dayXP(k), 0); }
+function totalXP() { return sortedDays().reduce((s, k) => s + dayXP(k), 0) + retosXP(); }
 const LEVEL_XP = 300;
 function streakPeso() {
   let n = 0, k = TODAY();
@@ -292,7 +297,8 @@ function renderTigre() {
     const k = keyOf(new Date(y, m, i, 12)), x = dayXP(k), s = x >= 60 ? 3 : x >= 30 ? 2 : x > 0 ? 1 : 0;
     cells += `<div class="d s${s} ${k === t ? "today" : ""} ${k > t ? "fut" : ""}">${i}</div>`;
   }
-  $("#pTigre").innerHTML = reporteCard() + `
+  const rt = ritmo(), DB = debut();
+  $("#pTigre").innerHTML = reporteCard() + semanalCard() + checkinCard() + `
   <div class="card">
     <div class="hero">
       <div class="avatar">${avatarSVG(lvl, b)}</div>
@@ -307,10 +313,14 @@ function renderTigre() {
       </div>
     </div>
   </div>
+  ${rachasCard()}
   <div class="card">
     <h2>⚖️ Peso de hoy <small>en ayunas</small></h2>
     <div class="weightin"><input id="inPeso" inputmode="decimal" placeholder="${b.w ? fmt(b.w) : "82,9"}" value="${num(d.peso) != null ? String(d.peso).replace(".", ",") : ""}" aria-label="Peso de hoy en kg"><span class="unit">kg</span></div>
-    <div class="sub" style="margin-top:8px">${b.avg ? `Media 7 días: <b style="color:var(--ink)">${fmt(b.avg)} kg</b> · inicio ${fmt(st0.peso)} kg` : "Pésate al levantarte, después de ir al baño."}</div>
+    <div class="sub" style="margin-top:8px">${b.avg ? `Tendencia: <b style="color:var(--ink)">${fmt(b.avg)} kg</b> · inicio ${fmt(st0.peso)} kg` : "Pésate al levantarte, después de ir al baño."}</div>
+    ${b.avg ? (rt ? `<div class="ritmo" style="color:${rt.color}">● ${rt.kg <= 0 ? "−" : "+"}${fmt(Math.abs(rt.kg), 2)} kg/sem (${fmt(Math.max(0, rt.pct), 1)} %) · ${rt.txt}</div>` : `<div class="sub" style="font-size:12px">El ritmo semanal aparece cuando lleves una semana pesándote (mínimo 3 pesajes).</div>`) : ""}
+    ${DB && DB.pctHoy != null ? `<div class="sub" style="font-size:12px;margin-top:4px">Para el debut necesitas bajar un <b style="color:${DB.pctHoy > 1 ? "var(--bad)" : "var(--ink)"}">${fmt(DB.pctHoy, 2)} % por semana</b> (≈ ${fmt(b.avg * DB.pctHoy / 100, 2)} kg/sem).${DB.pctHoy > 1 ? " Es demasiado rápido: habla con Rober de la fecha o la categoría." : ""}</div>` : ""}
+    ${saludLinea()}
   </div>
   ${grafPeso()}
   <div class="card">
@@ -322,12 +332,15 @@ function renderTigre() {
     <div class="row"><button class="btn ghost grow" id="btnMedidas">📏 Medidas</button><button class="btn ghost grow" id="btnTests">🏁 Tests</button></div>
     <div class="sub" style="margin-top:8px">${b.waist ? `Cintura ${fmt(b.waist)} cm · cuello ${fmt(b.neck)} cm` : "Mide cintura y cuello para calcular tu grasa y tu músculo."}</div>
   </div>
+  ${recFCCard()}
+  ${fotosCard()}
   <div class="card"><h2>📅 ${cap(MESES[m])}</h2><div class="month">${cells}</div>
     <div class="sub" style="margin-top:8px">Más naranja = más cosas cumplidas ese día.</div></div>
   <div class="card"><h2>🏆 Logros <small>${Object.keys(S.logros).length} / ${LOGROS.length}</small></h2>
     <div class="badges">${LOGROS.map(l => `<div class="badge ${S.logros[l.id] ? "on" : ""}" title="${l.d}"><b>${l.e}</b>${l.n}</div>`).join("")}</div></div>`;
 
   $("#pTigre").querySelectorAll("[data-graf]").forEach(x => x.onclick = () => { GRAF = x.dataset.graf; renderTigre(); });
+  bindCheckin($("#pTigre")); bindFotos($("#pTigre"));
   const inP = $("#inPeso");
   inP.onchange = () => {
     const v = parseNum(inP.value);
@@ -341,7 +354,7 @@ function renderTigre() {
     ["cintura", "Cintura (ombligo)", "cm"], ["cuello", "Cuello", "cm"], ["cintura_estrecha", "Cintura estrecha", "cm"], ["cadera", "Cadera", "cm"],
     ["pecho", "Pecho", "cm"], ["brazo", "Brazo relajado", "cm"], ["muslo", "Muslo", "cm"], ["gemelo", "Gemelo", "cm"]], "Cinta horizontal, sin apretar. Cintura y peso, mejor en ayunas.");
   $("#btnTests").onclick = () => formSheet("Test de marcas", "tests", [
-    ["dominadas", "Dominadas limpias", "rep"], ["flexiones", "Flexiones seguidas", "rep"], ["plancha", "Plancha", "s"], ["salto", "Salto horizontal", "cm"], ["cooper", "Cooper (12 min)", "m"]], "Una vez al mes, mismo día y hora.");
+    ["dominadas", "Dominadas limpias", "rep"], ["flexiones", "Flexiones seguidas", "rep"], ["plancha", "Plancha", "s"], ["salto", "Salto horizontal", "cm"], ["cooper", "Cooper (12 min)", "m"], ["fcFin", "FC al acabar 3 min de saco a tope", "ppm"], ["fc1", "FC 1 minuto después", "ppm"]], "Una vez al mes, mismo día y hora. Las dos últimas, con la banda puesta.");
 }
 // ---------- Pulsómetro (Polar H10 → Polar Flow → aquí) ----------
 const ZONAS = [[90, "Máximo", "var(--bad)"], [80, "Duro", "var(--acc)"], [70, "Moderado", "var(--ok)"], [60, "Suave", "var(--water)"], [0, "Muy suave", "var(--gray)"]];
@@ -366,8 +379,9 @@ function hrBlock(key, k, title) {
   const res = i ? `<div class="hrsum">
       <span>⏱ <b>${Math.round(i.min)}</b> min</span>${num(h.fcm) ? `<span>❤️ <b>${h.fcm}</b> media</span>` : ""}${num(h.fcx) ? `<span>⬆️ <b>${h.fcx}</b> máx</span>` : ""}
       ${i.total != null ? `<span>🔥 <b>${Math.round(i.total)}</b> kcal${i.estimada ? "*" : ""}</span>` : ""}</div>
-      ${i.zona ? `<div class="zona"><i style="width:${Math.min(100, i.pct)}%;background:${i.zona[2]}"></i></div><div class="sub">Esfuerzo medio: <b style="color:${i.zona[2]}">${i.zona[1]}</b> · ${i.pct} % de tu FC máxima (${fcMax()})${i.estimada && i.total != null ? " · *kcal calculadas con tus pulsaciones" : ""}</div>` : ""}` : "";
-  return `<div class="hrbox">${res}<button class="btn ghost wide small" data-hr="${key}" data-hrt="${title}">⌚ ${i ? "Editar datos del pulsómetro" : "Añadir datos del pulsómetro"}</button></div>`;
+      ${i.zona ? `<div class="zona"><i style="width:${Math.min(100, i.pct)}%;background:${i.zona[2]}"></i></div><div class="sub">Esfuerzo medio: <b style="color:${i.zona[2]}">${i.zona[1]}</b> · ${i.pct} % de tu FC máxima (${fcMax()})${i.estimada && i.total != null ? " · *kcal calculadas con tus pulsaciones" : ""}</div>` : ""}
+      ${h.zonas ? `<div style="margin-top:6px">${curvaHTML(h.curva)}${zonasHTML(h.zonas)}</div>` : ""}` : "";
+  return `<div class="hrbox">${res}<div class="row" style="gap:6px"><button class="btn ghost grow small" data-hr="${key}" data-hrt="${title}">⌚ ${i ? "Editar" : "A mano"}</button><button class="btn ghost grow small" data-hrimp="${key}">📂 De Polar</button></div></div>`;
 }
 // Media de kcal netas (las que suman al gasto de un día sin entreno) de tus sesiones medidas
 function kcalMedidas(key) {
@@ -399,22 +413,23 @@ function proyecta(w0, k0, dias, malo, boxK = PLAN.proyeccion.boxeoKcal, gymK = P
   return out;
 }
 function grafPeso() {
-  const ini = pesoInicio(), O = PLAN.objetivos;
-  if (!ini) return `<div class="card"><h2>📉 Bajada de peso</h2><div class="sub">Pésate en ayunas y aquí aparecerá tu gráfica: la línea del plan, la de hacerlo mal y la tuya.</div></div>`;
+  const ini = pesoInicio(), O = PLAN.objetivos, D = debut();
+  if (!ini) return `<div class="card"><h2>📉 Bajada de peso</h2><div class="sub">Pésate en ayunas y aquí aparecerá tu gráfica: tu plan hasta el debut, la línea de hacerlo mal y la tuya.</div></div>`;
   const mB = kcalMedidas("boxeoHR"), mG = kcalMedidas("gymHR");
   const boxK = mB ? mB.media : PLAN.proyeccion.boxeoKcal, gymK = mG ? mG.media : PLAN.proyeccion.gymKcal;
-  const ideal0 = proyecta(ini.w, ini.k, 400, false, boxK, gymK);
-  const llega = ideal0.findIndex(w => w <= O.peso);
-  const dias = GRAF === "meta" && llega > 0 ? Math.ceil((llega + 7) / 7) * 7 : 91;
-  const ideal = ideal0.slice(0, dias + 1), mal = proyecta(ini.w, ini.k, dias, true, boxK, gymK);
-  const real = [];
-  for (let i = 0; i <= dias; i++) { const w = num(peek(addDays(ini.k, i)).peso); if (w != null) real.push([i, w]); }
+  const diaDebut = Math.round((dateOf(PLAN.debut.fecha) - dateOf(ini.k)) / 864e5);
+  const dias = GRAF === "meta" ? Math.max(91, Math.ceil((diaDebut + 7) / 7) * 7) : 91;
+  const plan = Array.from({ length: dias + 1 }, (_, i) => D ? D.curva(addDays(ini.k, i)) : ini.w);
+  const mal = proyecta(ini.w, ini.k, Math.max(dias, diaDebut), true, boxK, gymK);
+  const Tn = tendencias(), real = [], tend = [];
+  for (let i = 0; i <= dias; i++) { const k = addDays(ini.k, i), w = num(peek(k).peso); if (w != null) real.push([i, w]); if (Tn[k] != null) tend.push([i, Tn[k]]); }
   const hoyI = Math.round((dateOf(TODAY()) - dateOf(ini.k)) / 864e5);
-  const vals = [...ideal, ...mal, ...real.map(r => r[1]), GRAF === "meta" ? O.peso : Infinity].filter(isFinite);
+  const vals = [...plan, ...mal.slice(0, dias + 1), ...real.map(r => r[1]), O.peso].filter(isFinite);
   const yMin = Math.floor(Math.min(...vals) - 0.5), yMax = Math.ceil(Math.max(...vals) + 0.5);
   const W = 340, H = 210, L = 30, R = 8, T = 10, B = 24;
   const X = i => L + (i / dias) * (W - L - R), Y = w => T + (yMax - w) / (yMax - yMin) * (H - T - B);
   const line = arr => arr.map((w, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(w).toFixed(1)}`).join("");
+  const pts = arr => arr.map(([i, w], n) => `${n ? "L" : "M"}${X(i).toFixed(1)},${Y(w).toFixed(1)}`).join("");
   const paso = Math.max(1, Math.ceil((yMax - yMin) / 5));
   let ejes = "";
   for (let v = yMax; v >= yMin; v -= paso) ejes += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 5}" y="${Y(v) + 3.5}" text-anchor="end" font-size="10" fill="var(--muted)">${v}</text>`;
@@ -422,29 +437,33 @@ function grafPeso() {
   for (let j = 0; j <= nT; j++) { const i = Math.round(j * dias / nT), d = dateOf(addDays(ini.k, i)); ejes += `<text x="${X(i)}" y="${H - 7}" text-anchor="${j === 0 ? "start" : j === nT ? "end" : "middle"}" font-size="10" fill="var(--muted)">${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)}</text>`; }
   const meta = O.peso >= yMin && O.peso <= yMax ? `<line x1="${L}" x2="${W - R}" y1="${Y(O.peso)}" y2="${Y(O.peso)}" stroke="var(--acc2)" stroke-width="1" stroke-dasharray="2 3"/><text x="${W - R}" y="${Y(O.peso) - 4}" text-anchor="end" font-size="10" fill="var(--acc2)">${O.peso} kg</text>` : "";
   const hoy = hoyI >= 0 && hoyI <= dias ? `<line x1="${X(hoyI)}" x2="${X(hoyI)}" y1="${T}" y2="${H - B}" stroke="var(--gray)" stroke-width="1" stroke-dasharray="1 3"/>` : "";
-  const realP = real.length > 1 ? `<path d="${real.map(([i, w], n) => `${n ? "L" : "M"}${X(i).toFixed(1)},${Y(w).toFixed(1)}`).join("")}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>` : "";
-  const dots = real.map(([i, w]) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(w).toFixed(1)}" r="3" fill="var(--acc)"/>`).join("");
-  // Lectura de hoy
-  const ultimo = real.length ? real[real.length - 1] : null;
-  let txt = "Tu primer peso es el punto de partida de las tres líneas.";
-  if (ultimo && ultimo[0] > 0) {
-    const dif = ultimo[1] - ideal[ultimo[0]];
-    txt = Math.abs(dif) < 0.3 ? `Vas <b style="color:var(--ok)">clavado al plan</b> (${fmt(ultimo[1])} kg).`
-      : dif < 0 ? `Vas <b style="color:var(--ok)">${fmt(-dif)} kg por delante</b> del plan.`
-      : `Vas <b style="color:var(--bad)">${fmt(dif)} kg por detrás</b> del plan (deberías estar en ${fmt(ideal[ultimo[0]])} kg).`;
-  }
-  const fechaMeta = llega > 0 ? nice(addDays(ini.k, llega)) : null;
+  const deb = diaDebut <= dias ? `<line x1="${X(diaDebut)}" x2="${X(diaDebut)}" y1="${T}" y2="${H - B}" stroke="var(--acc2)" stroke-width="1.5"/><text x="${X(diaDebut) - 3}" y="${T + 9}" text-anchor="end" font-size="10" fill="var(--acc2)">🥊 Debut</text>` : "";
+  const tendP = tend.length > 1 ? `<path d="${pts(tend)}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>` : "";
+  const dots = real.map(([i, w]) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(w).toFixed(1)}" r="2.6" fill="none" stroke="var(--acc)" stroke-width="1.3"/>`).join("");
+  // Lectura de hoy (con la tendencia, no con el peso suelto)
+  // Comparo la media de tus últimos 7 días con el plan de hace 3 días (el centro de esa semana): sin el retraso de la tendencia
+  const ut = tend.length ? tend[tend.length - 1] : null, ur = real.length ? real[real.length - 1] : null;
+  let txt = "Tu primer peso es el punto de partida de las líneas.";
+  if (ur && ur[0] >= 7) {
+    const m7 = weekAvg(addDays(ini.k, ur[0])), ref = plan[Math.min(Math.max(0, ur[0] - 3), plan.length - 1)], dif = m7 - ref;
+    txt = Math.abs(dif) < 0.3 ? `Vas <b style="color:var(--ok)">clavado al plan</b> del debut.`
+      : dif < 0 ? `Vas <b style="color:var(--ok)">${fmt(-dif)} kg por delante</b> del plan del debut.`
+      : `Vas <b style="color:var(--bad)">${fmt(dif)} kg por detrás</b> del plan (tu media de 7 días es ${fmt(m7)} kg y el plan marcaba ${fmt(ref)}).`;
+  } else if (ur && ur[0] > 0) txt = "En cuanto lleves una semana de pesajes te digo si vas por delante o por detrás del plan.";
+  const rt = ritmo(); let proy = "";
+  if (rt && rt.pct > 0 && ut) { const sem = Math.log(O.peso / ut[1]) / Math.log(1 - rt.pct / 100); if (isFinite(sem) && sem > 0 && sem < 200) proy = ` A tu ritmo actual llegarías a ${O.peso} kg hacia el <b style="color:var(--ink)">${nice(addDays(TODAY(), Math.round(sem * 7)))}</b>.`; }
+  const fd = dateOf(PLAN.debut.fecha);
   return `<div class="card">
-    <h2>📉 Bajada de peso <small>desde ${fmt(ini.w)} kg</small></h2>
-    <div class="seg" style="margin:2px 0 8px"><button class="yes ${GRAF === "3m" ? "on" : ""}" data-graf="3m">3 meses</button><button class="yes ${GRAF === "meta" ? "on" : ""}" data-graf="meta">Hasta ${O.peso} kg</button></div>
-    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Gráfica de peso: plan, hacerlo mal y tus registros">
-      ${ejes}${meta}${hoy}
-      <path d="${line(mal)}" fill="none" stroke="var(--bad)" stroke-width="2" stroke-dasharray="5 4"/>
-      <path d="${line(ideal)}" fill="none" stroke="var(--ok)" stroke-width="2" stroke-dasharray="5 4"/>
-      ${realP}${dots}
+    <h2>📉 Bajada de peso <small>debut ${fd.getDate()} ${MESES[fd.getMonth()].slice(0, 3)} ${fd.getFullYear()}</small></h2>
+    <div class="seg" style="margin:2px 0 8px"><button class="yes ${GRAF === "3m" ? "on" : ""}" data-graf="3m">3 meses</button><button class="yes ${GRAF === "meta" ? "on" : ""}" data-graf="meta">Hasta el debut</button></div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Gráfica de peso: plan hasta el debut, hacerlo mal y tus registros">
+      ${ejes}${meta}${hoy}${deb}
+      <path d="${line(mal.slice(0, dias + 1))}" fill="none" stroke="var(--bad)" stroke-width="2" stroke-dasharray="5 4"/>
+      <path d="${line(plan)}" fill="none" stroke="var(--ok)" stroke-width="2" stroke-dasharray="5 4"/>
+      ${dots}${tendP}
     </svg>
-    <div class="legend"><span><i style="background:var(--ok)"></i>Plan</span><span><i style="background:var(--bad)"></i>Fines de semana mal</span><span><i style="background:var(--acc)"></i>Tu peso</span></div>
-    <div class="sub" style="margin-top:8px">${txt}${fechaMeta ? ` Siguiendo el plan llegas a ${O.peso} kg hacia el <b style="color:var(--ink)">${nice(addDays(ini.k, llega))}</b>; comiendo mal los fines de semana, en 3 meses solo bajarías ${fmt(ini.w - mal[Math.min(91, mal.length - 1)])} kg.` : ""}</div>
+    <div class="legend"><span><i style="background:var(--ok)"></i>Plan hasta el debut</span><span><i style="background:var(--bad)"></i>Fines de semana mal</span><span><i style="background:var(--acc)"></i>Tu tendencia (○ pesajes)</span></div>
+    <div class="sub" style="margin-top:8px">${txt}${proy} ${D ? `El plan te deja en ${O.peso} kg dos semanas antes del debut, bajando un ${fmt(D.pctReq, 2)} % por semana.` : ""} ${mal[Math.min(diaDebut, mal.length - 1)] > O.peso + 0.5 ? `Comiendo mal los findes, el día del debut estarías en <b style="color:var(--bad)">${fmt(mal[Math.min(diaDebut, mal.length - 1)])} kg</b>.` : `Con las kcal que marca tu pulsómetro, la línea roja sale optimista: fíate de tu tendencia real.`}</div>
     <div class="sub" style="margin-top:6px;font-size:12px">${mB ? `🥊 Boxeo: <b style="color:var(--ink)">${Math.round(boxK)} kcal</b> extra por sesión (${mB.n === 1 ? "tu primera sesión medida" : `media de tus ${mB.n} sesiones medidas`})` : `🥊 Boxeo: ${boxK} kcal por sesión (estimado; mide con el pulsómetro para afinarlo)`}${mG ? ` · 🏋️ Pesas: <b style="color:var(--ink)">${Math.round(gymK)} kcal</b> (${mG.n === 1 ? "1 sesión medida" : `${mG.n} sesiones medidas`})` : ""}</div>
   </div>`;
 }
@@ -457,7 +476,9 @@ function formSheet(title, key, fields, hint, t = TODAY(), after) {
     root.querySelector("#fSave").onclick = () => {
       const o = {};
       for (const [id] of fields) { const v = parseNum(root.querySelector("#f_" + id).value); if (v != null) o[id] = v; }
-      if (Object.keys(o).length) day(t)[key] = o; else delete day(t)[key];
+      const prev = peek(t)[key] || {}, keep = {};
+      for (const x of Object.keys(prev)) if (!fields.some(f => f[0] === x)) keep[x] = prev[x];
+      if (Object.keys(o).length) day(t)[key] = { ...keep, ...o }; else if (Object.keys(keep).length) day(t)[key] = keep; else delete day(t)[key];
       if (after) after(o);
       save(t); checkLogros(); closeSheet(); toast("Guardado"); renderAll();
     };
@@ -482,13 +503,15 @@ function renderDieta() {
   const col = n.over ? "var(--bad)" : n.ok ? "var(--ok)" : "var(--acc)";
   let html = weekStrip("dieta") + `
   <div class="daytitle"><h3>${cap(nice(k))}</h3><button class="pill toggle" id="tipoBtn">${plan.tipo === "entreno" ? "🥊 Entreno" : "😴 Descanso"}</button></div>
+  <div class="row" style="gap:8px;margin:8px 0 0"><button class="btn grow" id="siempre">⚡ ${tpl.comidas.filter(m => !m.optional).every(m => (meals[m.id] || {}).done) ? "Desmarcar lo de siempre" : "Lo de siempre"}</button><button class="btn ghost" id="compra">🛒 Compra</button></div>
   <div class="card"><div class="sum"><div class="ring">${ring(n.eaten.k / n.target, col)}<div class="c"><div><b>${Math.round(n.eaten.k)}</b><span>de ${n.target} kcal</span></div></div></div>
     <div><div style="font-weight:800;font-size:17px;color:${col}">${n.over ? `Te pasas ${Math.round(-left)} kcal` : n.ok ? "Día cumplido ✓" : left >= 0 ? `Quedan ${Math.round(left)} kcal` : ""}</div>
       ${macroBar("Proteína", n.eaten.p, PLAN.objetivos.proteina, "g", "#3ddc84")}
       ${macroBar("Hidratos", n.eaten.c, n.planned.c || 1, "g", "#ffb066")}
       ${macroBar("Grasa", n.eaten.f, n.planned.f || 1, "g", "#4fb3ff")}
     </div></div>
-    <div class="sub" style="margin-top:8px">${n.done} de ${n.need} comidas marcadas · plan del día ${Math.round(n.planned.k)} kcal</div></div>`;
+    <div class="sub" style="margin-top:8px">${n.done} de ${n.need} comidas marcadas · plan del día ${Math.round(n.planned.k)} kcal${dateOf(k).getDay() === 6 ? ` · incluye ${PLAN.objetivos.sabadoExtra} kcal de sábado` : ""}</div></div>
+    ${presupuestoCard(k)}${findeCard(k)}`;
   for (const m of tpl.comidas) {
     const st = meals[m.id] || {}, opts = mealOptions(m), ch = mealChoice(k, m);
     const libre = m.id === "cena" && plan.libre && st.libre;
@@ -499,13 +522,16 @@ function renderDieta() {
         <button class="check ${st.done ? "on" : ""}" data-check="${m.id}" aria-label="${st.done ? "Comido" : "Marcar como comido"}">${st.done ? "✓" : ""}</button></div>
       ${opts.length > 1 || (m.id === "cena" && plan.libre) ? `<div class="opts">${opts.map(o => `<button class="opt ${!libre && o.id === ch.id ? "on" : ""}" data-opt="${m.id}|${o.id}">${esc(o.n)}</button>`).join("")}${m.id === "cena" && plan.libre ? `<button class="opt ${libre ? "on" : ""}" data-libre="1">🍔 Comida libre</button>` : ""}</div>` : ""}
       <div class="items">${items.map(foodCard).join("")}</div>
+      ${libre || m.optional ? "" : `<div class="mult">${[[0.75, "×¾"], [1, "×1"], [1.25, "×1¼"], [1.5, "×1½"]].map(([v, l]) => `<button class="${(st.x || 1) === v ? "on" : ""}" data-mult="${m.id}|${v}">${l}</button>`).join("")}</div>`}
       ${sparr ? `<div class="mealfoot">🌴 Hoy hay sparring: añade 1-2 dátiles</div>` : ""}
     </div>`;
   }
   const extras = d.extra || [];
   html += `<div class="card"><h2>➕ Otras cosas que he comido</h2>
     ${extras.length ? extras.map((x, i) => `<div class="extra"><div class="grow">${esc(x.n)}<div class="sub">${Math.round(x.k)} kcal${x.p ? ` · ${x.p} g prot` : ""}</div></div><button class="btn ghost small" data-delx="${i}">Quitar</button></div>`).join("") : `<div class="sub">Lo que comas fuera del plan, apúntalo aquí. Sobre todo el fin de semana.</div>`}
-    <button class="btn ghost wide" style="margin-top:10px" id="addExtra">Añadir</button></div>`;
+    ${misProductos(k)}
+    <div class="row" style="gap:8px;margin-top:10px"><button class="btn ghost grow" id="addExtra">Añadir</button><button class="btn ghost grow" id="scan">📷 Escanear</button></div></div>
+    ${antojosCard(k)}`;
   $("#pDieta").innerHTML = html;
   const root = $("#pDieta"); bindWeek(root);
   root.querySelectorAll("[data-check]").forEach(b => b.onclick = () => {
@@ -520,6 +546,28 @@ function renderDieta() {
     const m = day(k).meals = day(k).meals || {}; const s = m.cena = m.cena || {}; s.libre = !s.libre; save(k); renderAll();
   });
   root.querySelectorAll("[data-delx]").forEach(b => b.onclick = () => { day(k).extra.splice(+b.dataset.delx, 1); save(k); renderAll(); });
+  root.querySelectorAll("[data-mult]").forEach(b => b.onclick = () => {
+    const [mid, v] = b.dataset.mult.split("|"); const m = day(k).meals = day(k).meals || {}; const s = m[mid] = m[mid] || {};
+    if (+v === 1) delete s.x; else s.x = +v; save(k); renderAll();
+  });
+  root.querySelectorAll("[data-prod]").forEach(b => b.onclick = () => {
+    const p = S.productos[+b.dataset.prod];
+    openSheet(`<h3>${esc(p.n)}</h3><div class="sub">${Math.round(p.k100)} kcal y ${fmt(p.p100, 1)} g de proteína por 100 g</div>
+      <div class="field"><label for="pG">¿Cuántos gramos?</label><input id="pG" inputmode="decimal" placeholder="g"></div>
+      <div class="row" style="margin-top:14px"><button class="btn ghost grow" id="pC">Cancelar</button><button class="btn grow" id="pA">Añadir</button></div>`, r => {
+      r.querySelector("#pC").onclick = closeSheet;
+      r.querySelector("#pA").onclick = () => { const q = parseNum(r.querySelector("#pG").value); if (!q) return toast("Pon los gramos");
+        (day(k).extra = day(k).extra || []).push({ n: `${p.n} (${Math.round(q)} g)`.slice(0, 80), k: Math.round(p.k100 * q / 100), p: Math.round(p.p100 * q / 10) / 10 }); save(k); closeSheet(); renderAll(); };
+    });
+  });
+  $("#siempre").onclick = () => {
+    const req = tpl.comidas.filter(m => !m.optional), all = req.every(m => (meals[m.id] || {}).done), M = day(k).meals = day(k).meals || {};
+    req.forEach(m => { const s = M[m.id] = M[m.id] || {}; s.done = !all; });
+    save(k); checkLogros(); toast(all ? "Desmarcado" : "Desayuno, comida y cena marcados"); renderAll();
+  };
+  $("#compra").onclick = abrirCompra;
+  $("#scan").onclick = () => abrirEscaner(k);
+  bindFinde(root); bindAntojos(root, k);
   $("#tipoBtn").onclick = () => {
     const base = SEMANA[dateOf(k).getDay()].tipo, cur = planOf(k).tipo, next = cur === "entreno" ? "descanso" : "entreno";
     if (next === base) delete day(k).tipo; else day(k).tipo = next; save(k); renderAll();
@@ -558,7 +606,9 @@ function renderEntreno() {
       ${plan.sparring ? `<div class="warn">${BOXEO.sparring.e} <b>${BOXEO.sparring.n}.</b> ${BOXEO.sparring.d}</div>` : ""}
       <div class="sub" style="margin-top:8px">El contenido lo marca Rober cada día.</div>
       <div class="seg"><button class="yes ${d.boxeo === true ? "on" : ""}" data-box="1">✓ He ido</button><button class="no ${d.boxeo === false ? "on" : ""}" data-box="0">✗ No he ido</button></div>
-      ${hrBlock("boxeoHR", k, "Boxeo")}</div>`;
+      ${hrBlock("boxeoHR", k, "Boxeo")}
+      ${rpeBlock("boxeo", k)}
+      ${diarioBlock(k, plan)}</div>`;
   } else {
     html += `<div class="card"><h2>😴 Descanso de boxeo</h2><div class="sub">Camina 45-60 minutos y llega a tus pasos. El fin de semana se gana en la cocina.</div></div>`;
   }
@@ -567,6 +617,7 @@ function renderEntreno() {
     html += `<div class="card" style="padding-bottom:10px"><h2>${ses.e} Pesas · ${ses.n} <small>${done} / ${ses.ej.length}</small></h2>
       <div class="seg" style="margin:4px 0 10px"><button class="yes ${g.done === true ? "on" : ""}" data-gym="1">✓ He ido</button><button class="no ${g.done === false ? "on" : ""}" data-gym="0">✗ No he ido</button></div>
       ${hrBlock("gymHR", k, "Pesas")}
+      ${rpeBlock("pesas", k)}
       ${firstWeeks ? `<div class="sub">Semanas 1-2: solo 2 series por ejercicio.</div>` : ""}
       <ul class="rules">${GYM.reglas.slice(1).map(r => `<li>${r}</li>`).join("")}</ul></div>
       <div class="carousel" id="car">${ses.ej.map((e, i) => exCard(e, i, ses.ej.length, g, firstWeeks)).join("")}</div>
@@ -575,6 +626,7 @@ function renderEntreno() {
   } else if (plan.gymBloqueado) {
     html += `<div class="card"><h2>🔒 Torso</h2><div class="sub">Se activa en la semana ${plan.gymBloqueado}, cuando ya aguantes bien 3 días de pesas.</div></div>`;
   }
+  html += cargaCard(k);
   $("#pEntreno").innerHTML = html;
   const root = $("#pEntreno"); bindWeek(root);
   root.querySelectorAll("[data-box]").forEach(b => b.onclick = () => {
@@ -590,17 +642,35 @@ function renderEntreno() {
         if (key === "gymHR") { const G = day(k).gym = day(k).gym || {}; if (G.done !== true) G.done = true; }
       });
   });
+  root.querySelectorAll("[data-hrimp]").forEach(b => b.onclick = () => importarPolar(k, b.dataset.hrimp));
+  root.querySelectorAll("[data-rpe]").forEach(b => b.onclick = () => {
+    const [t, v] = b.dataset.rpe.split("|"), R = day(k).rpe = day(k).rpe || {};
+    if (R[t] === +v) delete R[t]; else R[t] = +v;
+    if (t === "boxeo" && R[t] != null && day(k).boxeo !== true) day(k).boxeo = true;
+    if (t === "pesas" && R[t] != null) { const G = day(k).gym = day(k).gym || {}; if (G.done !== true) G.done = true; }
+    save(k); renderAll();
+  });
+  root.querySelectorAll("[data-diario]").forEach(b => b.onclick = () => abrirDiario(k));
   if (!ses) return;
   root.querySelectorAll("[data-set]").forEach(b => b.onclick = () => {
     const [eid, i] = b.dataset.set.split("|"); const G = day(k).gym = day(k).gym || {}; G.ex = G.ex || {};
     const E = G.ex[eid] = G.ex[eid] || { sets: [] }; E.sets[+i] = !E.sets[+i];
+    const ej = ses.ej.find(x => x.id === eid);
+    if (E.sets[+i] && E.sets.filter(Boolean).length < setsFor(ej, firstWeeks)) descanso(eid);
     const all = ses.ej.every(e => ((G.ex[e.id] || {}).sets || []).filter(Boolean).length >= setsFor(e, firstWeeks));
     if (all && !G.done) { G.done = true; toast("🏋️ Sesión completada · +30 XP"); }
     save(k); checkLogros(); const sc = $("#car").scrollLeft; renderAll(); $("#car").scrollLeft = sc;
   });
   root.querySelectorAll("[data-kg]").forEach(inp => inp.onchange = () => {
     const G = day(k).gym = day(k).gym || {}; G.ex = G.ex || {}; const E = G.ex[inp.dataset.kg] = G.ex[inp.dataset.kg] || { sets: [] };
-    const v = parseNum(inp.value); if (v == null) delete E.kg; else E.kg = v; save(k);
+    const v = parseNum(inp.value); if (v == null) delete E.kg; else E.kg = v;
+    const rec = record(inp.dataset.kg, k); if (v != null && rec != null && v > rec) toast(`🏆 ¡Récord! Antes ${fmt(rec, rec % 1 ? 1 : 0)} kg`);
+    save(k);
+  });
+  root.querySelectorAll("[data-top]").forEach(b => b.onclick = () => {
+    const [eid, v] = b.dataset.top.split("|"), E = ((day(k).gym || {}).ex || {})[eid]; if (!E) return;
+    if (E.top === (v === "1")) delete E.top; else E.top = v === "1";
+    save(k); const sc = $("#car").scrollLeft; renderAll(); $("#car").scrollLeft = sc;
   });
   root.querySelectorAll("[data-gym]").forEach(b => b.onclick = () => {
     const v = b.dataset.gym === "1", G = day(k).gym = day(k).gym || {};
@@ -620,12 +690,14 @@ function lastKg(eid, beforeK) {
 }
 function exCard(e, i, total, g, first) {
   const E = (g.ex || {})[e.id] || { sets: [] }, n = setsFor(e, first), done = E.sets.filter(Boolean).length >= n;
-  const prev = lastKg(e.id, SEL);
-  return `<div class="ex ${done ? "done" : ""}"><div class="num">${i + 1} de ${total}</div><h4>${esc(e.n)}</h4><div class="musc">${e.musc}</div>
+  const prev = lastKg(e.id, SEL), pg = progresion(e, SEL);
+  return `<div class="ex ${done ? "done" : ""}"><div class="num">${i + 1} de ${total}${pg.rec != null ? ` · 🏆 ${fmt(pg.rec, pg.rec % 1 ? 1 : 0)} kg` : ""}</div><h4>${esc(e.n)}</h4><div class="musc">${e.musc}</div>
     ${Pose.svg(e.pose)}
     <div class="row"><span class="pill">${n} × ${e.r}</span>${prev ? `<span class="sub">Última vez: ${fmt(prev.kg, prev.kg % 1 ? 1 : 0)} kg</span>` : ""}</div>
+    ${pg.sug}
     <p>${e.d}</p>
     <div class="sets">${Array.from({ length: n }, (_, j) => `<button class="set ${E.sets[j] ? "on" : ""}" data-set="${e.id}|${j}" aria-label="Serie ${j + 1}">${E.sets[j] ? "✓" : j + 1}</button>`).join("")}</div>
+    ${topBlock(e, E, n)}
     <div class="kg"><input data-kg="${e.id}" inputmode="decimal" placeholder="${prev ? fmt(prev.kg, prev.kg % 1 ? 1 : 0) : "—"}" value="${num(E.kg) != null ? String(E.kg).replace(".", ",") : ""}" aria-label="Peso usado en kg"><span class="sub">kg usados</span></div>
   </div>`;
 }
@@ -711,7 +783,7 @@ function settings() {
     ${s.lastError ? `<div class="warn">Último error: ${esc(s.lastError)}</div>` : ""}
     <div id="sTest" class="sub" style="margin:8px 0"></div>
     <div class="row"><button class="btn ghost grow" id="sProbar">Probar conexión</button><button class="btn grow" id="sSave">Guardar y sincronizar</button></div>
-    <div class="sub" style="margin-top:10px;text-align:center">Versión de la app: <b>7</b></div>
+    <div class="sub" style="margin-top:10px;text-align:center">Versión de la app: <b>8</b></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sAll">Subir todo</button><button class="btn ghost grow" id="sRest">Traer de Google</button></div>
     <div class="row" style="margin-top:8px"><button class="btn ghost grow" id="sExp">Exportar copia</button><button class="btn ghost grow" id="sClose">Cerrar</button></div>`, r => {
     r.querySelector("#sProbar").onclick = async () => {
@@ -755,10 +827,12 @@ function initTabs() {
 $("#btnSettings").onclick = settings;
 window.addEventListener("online", () => sync());
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") { renderAll(); sync(); fetchReportes(); }
+  if (document.visibilityState === "visible") { renderAll(); sync(); fetchReportes(); fetchSalud(); fetchSemanal(); if (REST) pintaDescanso(); }
 });
 initTabs(); checkLogros(true); renderAll();
-if (S.settings.url) { setSync(S.dirty.length ? "pend" : "ok", S.dirty.length ? "Pendiente" : "Sincronizado"); sync(); fetchReportes(); } else setSync("", "Local");
+if (S.settings.url) { setSync(S.dirty.length ? "pend" : "ok", S.dirty.length ? "Pendiente" : "Sincronizado"); sync(); fetchReportes(); fetchSalud(); fetchSemanal(); } else setSync("", "Local");
+$("#restMas").onclick = () => { if (REST) { REST.fin += 15000; pintaDescanso(); } };
+$("#restFin").onclick = () => { REST = null; pintaDescanso(); };
 // Actualizaciones: busca versión nueva al abrir o volver a la app, y recarga sola cuando la instala
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   const habia = !!navigator.serviceWorker.controller; let recargado = false;

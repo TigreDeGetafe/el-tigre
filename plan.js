@@ -18,12 +18,15 @@ const PLAN = {
     kcalEntreno: 2050,   // 1.850 + batido de después del boxeo
     kcalDescanso: 1850,
     proteina: 150,       // g al día
+    sabadoExtra: 500,    // kcal reservadas para el sábado (comida libre)
   },
+  // Debut: la línea del plan te lleva al peso de la categoría «margenDias» antes del combate
+  debut: { fecha: "2027-09-09", peso: 65, margenDias: 14 },
   // Gráfica de bajada de peso: supuestos de las dos líneas de proyección
   proyeccion: {
     boxeoKcal: 900,         // kcal netas que quema una sesión de boxeo (afínalo con el pulsómetro)
     gymKcal: 150,           // kcal de una sesión ligera de pesas
-    comidaLibreExtra: 400,  // lo que suma la comida libre del sábado frente a un tupper (línea "plan")
+    comidaLibreExtra: 500,  // lo que suma la comida libre del sábado frente a un tupper (línea "plan")
     findeMalExtra: 2500,    // kcal de más cada sábado y domingo cuando se come mal (línea "mal")
     kcalPorKg: 7700,
   },
