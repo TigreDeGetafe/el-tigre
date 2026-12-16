@@ -418,7 +418,9 @@ const CHECK = [["sueno", "😴 Sueño", "fatal", "genial"], ["cuerpo", "💪 Cue
 function horasSueno(c) {
   if (!c || !c.acuesta || !c.levanta) return null;
   const [a, b] = c.acuesta.split(":").map(Number), [x, y] = c.levanta.split(":").map(Number);
-  let h = (x * 60 + y - (a * 60 + b)) / 60; if (h <= 0) h += 24; return h;
+  let h = (x * 60 + y - (a * 60 + b)) / 60; if (h <= 0) h += 24;
+  if (h > 14) h -= 12; // «11:30» puesto en AM cuando era 23:30 (selector de 12 h del iPhone)
+  return h;
 }
 function suenoDe(k) { const s = ((S.salud || {})[k] || {}).sueno_h; return num(s) ?? horasSueno(peek(k).checkin); }
 function checkinCard() {
