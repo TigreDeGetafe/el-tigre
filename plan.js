@@ -76,6 +76,7 @@ const FOODS = {
   embutido:   { n: "Embutido de calidad (90-95 % carne)", e: "🥓", per: "g", k: 150, p: 22, c: 1, f: 6 },
   cremaarroz: { n: "Crema de arroz",                 e: "🍚", per: "g", k: 365, p: 7,   c: 80,  f: 1 },
   leche:      { n: "Leche semidesnatada",            e: "🥛", per: "g", k: 46,  p: 3.2, c: 4.7, f: 1.6 },
+  lecheEntera:{ n: "Leche entera (El Torrejón)",     e: "🥛", per: "g", k: 62,  p: 3.2, c: 4.7, f: 3.4 },
   miel:       { n: "Miel",                           e: "🍯", per: "g", k: 320, p: 0.3, c: 80,  f: 0 },
   datil:      { n: "Dátil",                          e: "🌴", per: "u", k: 22,  p: 0.2, c: 6,   f: 0 },
   jamon:      { n: "Loncha de jamón cocido",         e: "🍖", per: "u", k: 16,  p: 2.8, c: 0.5, f: 0.4 },
@@ -93,7 +94,7 @@ const DESAYUNOS = [
   { id: "bol",      n: "Tu bol de yogur griego", items: [it("griego", 200), it("avena", 50), it("chia", 12), it("platano", 1)] },
   { id: "bolmiel",  n: "Tu bol con leche y miel", items: [it("griego", 200), it("avena", 50), it("chia", 12), it("platano", 1), it("leche", 50), it("miel", 20)] },
   { id: "bolskyr",  n: "Tu bol con skyr (más proteína)", items: [it("skyr", 250), it("avena", 50), it("chia", 12), it("platano", 1)] },
-  { id: "guaca",    n: "Guacamole + batido de proteína", items: [it("aguacate", 300), it("cebolla", 1), it("lima", 2), it("proteina", 1)] },
+  { id: "guaca",    n: "Guacamole + batido de proteína con leche", items: [it("aguacate", 300), it("cebolla", 1), it("lima", 2), it("proteina", 1), it("lecheEntera", 200)] },
 ];
 
 const TUPPER = [
