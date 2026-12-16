@@ -67,6 +67,9 @@ const FOODS = {
   avena:      { n: "Copos de avena sin gluten",      e: "🥣", per: "g", k: 370, p: 14,  c: 58,  f: 6.5 },
   chia:       { n: "Semillas de chía",               e: "🌱", per: "g", k: 464, p: 22,  c: 2.6, f: 34 },
   platano:    { n: "Plátano",                        e: "🍌", per: "u", k: 105, p: 1.3, c: 27,  f: 0.4 },
+  aguacate:   { n: "Aguacate (pulpa)",               e: "🥑", per: "g", k: 160, p: 2,   c: 8.5, f: 14.7 },
+  cebolla:    { n: "Cebolla mediana",                e: "🧅", per: "u", k: 44,  p: 1.2, c: 10,  f: 0.1 },
+  lima:       { n: "Lima (zumo)",                    e: "🍋", per: "u", k: 11,  p: 0.2, c: 3.7, f: 0.1 },
   fruta:      { n: "Pieza de fruta",                 e: "🍎", per: "u", k: 80,  p: 0.5, c: 20,  f: 0.2 },
   choco:      { n: "Onza de chocolate negro 85 %",   e: "🍫", per: "u", k: 60,  p: 1,   c: 2,   f: 5 },
   tortita:    { n: "Tortita de arroz",               e: "🍘", per: "u", k: 30,  p: 0.6, c: 6.5, f: 0.2 },
@@ -90,6 +93,7 @@ const DESAYUNOS = [
   { id: "bol",      n: "Tu bol de yogur griego", items: [it("griego", 200), it("avena", 50), it("chia", 12), it("platano", 1)] },
   { id: "bolmiel",  n: "Tu bol con leche y miel", items: [it("griego", 200), it("avena", 50), it("chia", 12), it("platano", 1), it("leche", 50), it("miel", 20)] },
   { id: "bolskyr",  n: "Tu bol con skyr (más proteína)", items: [it("skyr", 250), it("avena", 50), it("chia", 12), it("platano", 1)] },
+  { id: "guaca",    n: "Guacamole + batido de proteína", items: [it("aguacate", 300), it("cebolla", 1), it("lima", 2), it("proteina", 1)] },
 ];
 
 const TUPPER = [
